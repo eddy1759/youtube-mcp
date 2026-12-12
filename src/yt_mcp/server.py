@@ -40,6 +40,7 @@ from yt_mcp.media_writes import (
 )
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
+from yt_mcp.production import prepare_production
 from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.publish_workflow import prepare_plan
 from yt_mcp.quota import QuotaManager
@@ -861,6 +862,21 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_publish_workflow_status(job_id: str) -> dict:
         """Read upload and post-upload checkpoints, including ambiguous steps."""
         return workflow_progress(store, job_id)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_render_production(title: str, scenes: list[dict], idempotency_key: str,
+                             rights_confirmed: bool, aspect: str = "landscape",
+                             music_asset_id: str | None = None, music_volume: float = 0.12,
+                             caption_asset_id: str | None = None) -> dict:
+        """Render a host-authored documentary storyboard from licensed registered assets."""
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        p = prepare_production(assets, title, scenes, aspect, music_asset_id,
+                               music_volume, caption_asset_id, rights_confirmed)
+        job = store.enqueue("production", idempotency_key, p)
+        return {"job_id": job, "status": store.get(job)["status"],
+                "planned_duration_seconds": p["duration_seconds"]}
 
     return mcp
 
