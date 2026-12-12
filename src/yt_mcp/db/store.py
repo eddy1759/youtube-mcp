@@ -163,6 +163,10 @@ class Store:
                 "UPDATE jobs SET status=CASE WHEN kind='private_upload' AND EXISTS "
                 "(SELECT 1 FROM upload_checkpoints u WHERE u.job_id=jobs.id "
                 "AND u.state IN ('active','complete')) THEN 'pending' "
+                "WHEN kind='publish_workflow' AND NOT EXISTS "
+                "(SELECT 1 FROM publish_steps s WHERE s.job_id=jobs.id AND s.state='in_flight') "
+                "AND NOT EXISTS (SELECT 1 FROM upload_checkpoints u WHERE u.job_id=jobs.id "
+                "AND u.state='initiating') THEN 'pending' "
                 "ELSE 'reconciliation_required' END,owner=NULL,"
                 "lease_until=NULL,fence=fence+1,updated_at=?"
                 " WHERE status='running' AND lease_until<=?",
@@ -233,7 +237,7 @@ class Store:
             row = conn.execute(
                 "SELECT j.id,j.status,j.error_code,j.payload_json,u.confirmed_bytes,u.video_id"
                 " FROM jobs j LEFT JOIN upload_checkpoints u ON u.job_id=j.id"
-                " WHERE j.id=? AND j.kind='private_upload'", (job_id,)
+                " WHERE j.id=? AND j.kind IN ('private_upload','publish_workflow')", (job_id,)
             ).fetchone()
             if row is None:
                 raise ValueError("UPLOAD_NOT_FOUND")
