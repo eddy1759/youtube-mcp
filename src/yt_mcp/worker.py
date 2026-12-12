@@ -54,7 +54,7 @@ class Worker:
         try:
             try:
                 result = self.handlers[claim.kind](claim, lost)
-            except Exception:
+            except Exception:  # noqa: BLE001 - isolate worker handler failures
                 # Do not log arbitrary provider exception bodies or payloads.
                 # External-effect handlers will need explicit reconciliation states.
                 logger.error("Job %s failed", claim.id)

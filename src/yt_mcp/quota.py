@@ -4,7 +4,7 @@ Costs: https://developers.google.com/youtube/data/determine_quota_cost
 Only registered endpoints may be called through the quota-aware client.
 Reservations count as spent even when the upstream outcome is uncertain.
 """
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from yt_mcp.db.store import Store
@@ -38,7 +38,7 @@ def quota_window(now: datetime) -> tuple[str, datetime]:
         raise ValueError("Quota timestamp must be timezone-aware")
     day = now.astimezone(PACIFIC).date()
     reset = datetime.combine(day + timedelta(days=1), time.min, tzinfo=PACIFIC)
-    return day.isoformat(), reset.astimezone(timezone.utc)
+    return day.isoformat(), reset.astimezone(UTC)
 
 
 class QuotaManager:
@@ -58,7 +58,7 @@ class QuotaManager:
             raise ValueError(f"Unregistered Data API endpoint: {endpoint}")
         bucket, cost = COSTS[endpoint]
         with self.store.transaction() as conn:
-            day, reset = quota_window(now or datetime.now(timezone.utc))
+            day, reset = quota_window(now or datetime.now(UTC))
             row = conn.execute(
                 "SELECT used,blocked FROM quota_usage WHERE project_id=? AND pt_date=? AND bucket=?",
                 (self.project_id, day, bucket),
@@ -86,7 +86,7 @@ class QuotaManager:
             )
 
     def snapshot(self, *, now: datetime | None = None) -> dict:
-        day, reset = quota_window(now or datetime.now(timezone.utc))
+        day, reset = quota_window(now or datetime.now(UTC))
         with self.store.connection() as conn:
             rows = conn.execute(
                 "SELECT bucket,used,blocked FROM quota_usage WHERE project_id=? AND pt_date=?",

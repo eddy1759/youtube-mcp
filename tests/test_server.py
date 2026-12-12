@@ -2,8 +2,8 @@ import pytest
 from fastmcp import Client
 
 from yt_mcp.config import Settings
-from yt_mcp.server import create_server, main
 from yt_mcp.db.store import Store
+from yt_mcp.server import create_server, main
 from yt_mcp.worker import Worker, diagnostics
 
 

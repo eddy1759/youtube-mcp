@@ -5,10 +5,10 @@ from pathlib import Path
 
 import httpx
 import keyring
-from google_auth_oauthlib.flow import InstalledAppFlow
+from filelock import FileLock
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-from filelock import FileLock
+from google_auth_oauthlib.flow import InstalledAppFlow
 
 from yt_mcp.channels import ALIAS, Channels
 from yt_mcp.db.store import Store
@@ -82,5 +82,5 @@ def access_token(store: Store, channel: dict) -> str:
             if not credentials.token:
                 raise RuntimeError("Missing access token")
             return credentials.token
-        except Exception:
+        except Exception:  # noqa: BLE001 - redact credential/provider failures
             raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED") from None

@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -37,11 +37,11 @@ def test_atomic_quota_reservation(quota):
 
 
 def test_reset_respects_dst_and_blocks(quota):
-    before = datetime(2026, 3, 8, 7, 59, tzinfo=timezone.utc)
+    before = datetime(2026, 3, 8, 7, 59, tzinfo=UTC)
     day, reset = quota_window(before)
-    assert reset == datetime(2026, 3, 8, 8, tzinfo=timezone.utc)
+    assert reset == datetime(2026, 3, 8, 8, tzinfo=UTC)
     quota.block("uploads", pt_date=day)
     with pytest.raises(QuotaExceeded):
         quota.reserve("videos.insert", now=before)
     quota.reserve("videos.insert", now=reset)
-    assert quota_window(reset)[1] == datetime(2026, 3, 9, 7, tzinfo=timezone.utc)
+    assert quota_window(reset)[1] == datetime(2026, 3, 9, 7, tzinfo=UTC)
