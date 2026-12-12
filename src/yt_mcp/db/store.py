@@ -115,8 +115,9 @@ class Store:
             now = time.time()
             row = conn.execute(
                 f"SELECT * FROM jobs WHERE status = 'pending' AND kind IN ({marks})"
+                " AND NOT EXISTS (SELECT 1 FROM job_wakeups w WHERE w.job_id=jobs.id AND w.wake_at>?)"
                 " ORDER BY created_at, id LIMIT 1",
-                kinds,
+                (*kinds, now),
             ).fetchone()
             if not row:
                 return None
@@ -173,3 +174,31 @@ class Store:
                 " FROM jobs WHERE id=?", (job_id,),
             ).fetchone()
             return dict(row) if row else None
+
+
+    def defer(self, claim: Claim, wake_at: float, error_code: str) -> bool:
+        with self.transaction() as conn:
+            now = time.time()
+            cursor = conn.execute(
+                "UPDATE jobs SET status='pending',owner=NULL,lease_until=NULL,error_code=?,"
+                "updated_at=? WHERE id=? AND owner=? AND fence=? AND status='running' AND lease_until>?",
+                (error_code, now, claim.id, claim.owner, claim.fence, now),
+            )
+            if cursor.rowcount != 1:
+                return False
+            conn.execute(
+                "INSERT INTO job_wakeups VALUES (?,?) ON CONFLICT(job_id)"
+                " DO UPDATE SET wake_at=excluded.wake_at", (claim.id, wake_at),
+            )
+            return True
+
+    def require_reconciliation(self, claim: Claim, error_code: str) -> bool:
+        with self.transaction() as conn:
+            now = time.time()
+            cursor = conn.execute(
+                "UPDATE jobs SET status='reconciliation_required',owner=NULL,lease_until=NULL,"
+                "error_code=?,updated_at=? WHERE id=? AND owner=? AND fence=?"
+                " AND status='running' AND lease_until>?",
+                (error_code, now, claim.id, claim.owner, claim.fence, now),
+            )
+            return cursor.rowcount == 1

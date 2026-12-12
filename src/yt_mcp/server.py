@@ -8,6 +8,7 @@ import httpx
 from fastmcp import FastMCP
 
 from yt_mcp import __version__
+from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
 from yt_mcp.auth import access_token
 from yt_mcp.channels import Channels
@@ -117,6 +118,32 @@ def create_server(settings: Settings | None = None) -> FastMCP:
                             duration_seconds: float | None = None) -> dict:
         """Validate AI-authored metadata without sending it to YouTube."""
         return preview_metadata(title, description, tags, duration_seconds)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": False, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_prepare_private_upload(asset_id: str, title: str, description: str,
+                                  tags: list[str], category_id: str,
+                                  made_for_kids: bool, contains_synthetic_media: bool,
+                                  idempotency_key: str, channel: str | None = None) -> dict:
+        """Prepare a private upload. Owner must approve through the local CLI."""
+        selected = channels.resolve(channel)
+        asset = assets.get(asset_id)
+        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
+            raise ValueError("A video asset is required")
+        validation = preview_metadata(title, description, tags)
+        if not validation["valid"] or not category_id.isdecimal():
+            raise ValueError("INVALID_METADATA")
+        payload = {"channel_id": selected["id"], "channel_alias": selected["alias"],
+                   "youtube_id": selected["youtube_id"], "asset_id": asset["id"],
+                   "sha256": asset["sha256"], "size_bytes": asset["size_bytes"],
+                   "metadata": {"snippet": {"title": title, "description": description,
+                                            "tags": tags, "categoryId": category_id},
+                                "status": {"privacyStatus": "private",
+                                           "selfDeclaredMadeForKids": made_for_kids,
+                                           "containsSyntheticMedia": contains_synthetic_media}}}
+        return Approvals(store).prepare("private_upload", idempotency_key, payload)
 
     return mcp
 

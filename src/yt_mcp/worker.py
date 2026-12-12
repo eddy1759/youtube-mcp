@@ -7,8 +7,11 @@ import threading
 import uuid
 from collections.abc import Callable
 
+from yt_mcp.assets import Assets
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
+from yt_mcp.publishing import DeferredJob, upload_handler
+from yt_mcp.upload import ReconciliationRequired
 
 logger = logging.getLogger(__name__)
 Handler = Callable[[Claim, threading.Event], dict]
@@ -54,6 +57,12 @@ class Worker:
         try:
             try:
                 result = self.handlers[claim.kind](claim, lost)
+            except DeferredJob as exc:
+                if not lost.is_set():
+                    self.store.defer(claim, exc.wake_at, exc.code)
+            except ReconciliationRequired as exc:
+                if not lost.is_set():
+                    self.store.require_reconciliation(claim, str(exc))
             except Exception:  # noqa: BLE001 - isolate worker handler failures
                 # Do not log arbitrary provider exception bodies or payloads.
                 # External-effect handlers will need explicit reconciliation states.
@@ -78,7 +87,8 @@ def main() -> None:
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
-    worker = Worker(store, {"diagnostics": diagnostics})
+    worker = Worker(store, {"diagnostics": diagnostics,
+                            "private_upload": upload_handler(store, Assets(store, settings.workspace))})
     stop = threading.Event()
 
     def request_stop(signum, frame):
