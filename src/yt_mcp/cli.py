@@ -16,9 +16,12 @@ def main() -> None:
     groups = parser.add_subparsers(dest="group", required=True)
     auth = groups.add_parser("auth")
     actions = auth.add_subparsers(dest="action", required=True)
-    add = actions.add_parser("add")
-    add.add_argument("--alias", required=True)
-    add.add_argument("--client-secrets", type=Path, required=True)
+    for action in ("add", "reconnect"):
+        add = actions.add_parser(action)
+        add.add_argument("--alias", required=True)
+        add.add_argument("--client-secrets", type=Path, required=True)
+        add.add_argument("--upload", action="store_true")
+        add.add_argument("--analytics", action="store_true")
     actions.add_parser("list")
     default = actions.add_parser("default")
     default.add_argument("alias")
@@ -49,8 +52,10 @@ def main() -> None:
     elif args.group == "assets":
         library = Assets(store, settings.workspace)
         result = library.register(args.path) if args.action == "add" else library.list()
-    elif args.action == "add":
-        result = connect_channel(store, args.alias, args.client_secrets)
+    elif args.action in ("add", "reconnect"):
+        result = connect_channel(store, args.alias, args.client_secrets,
+                                 upload=args.upload, analytics=args.analytics,
+                                 reconnect=args.action == "reconnect")
     elif args.action == "default":
         registry.set_default(args.alias)
         result = registry.resolve(args.alias)
