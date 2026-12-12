@@ -27,7 +27,7 @@ from yt_mcp.community import (
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
-from yt_mcp.growth import derived_growth, growth_context
+from yt_mcp.growth import derived_growth, growth_context, reach_evidence
 from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
@@ -936,6 +936,19 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                             foreground: str = "#FFFFFF", accent: str = "#FFC107") -> dict:
         """Compose a high-contrast 1280x720 headline thumbnail; host AI reviews the result."""
         return design_thumbnail(assets, asset_id, headline, side, foreground, accent)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_growth_reach(job_id: str, report_id: str, channel: str | None = None,
+                        video_id: str | None = None, limit: int = 100, offset: int = 0) -> dict:
+        """Retrieve official thumbnail impressions and CTR for a generated Reach report page."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            if video_id:
+                api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+                api.owned_video(access_token(store, selected), selected, video_id)
+            return reach_evidence(client, access_token(store, selected, ANALYTICS_SCOPE),
+                                  selected, job_id, report_id, video_id, limit, offset)
 
     return mcp
 

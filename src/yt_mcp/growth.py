@@ -7,6 +7,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from yt_mcp.analytics import report
+from yt_mcp.community import identifier
+from yt_mcp.reporting import report_rows, request
 from yt_mcp.youtube import YouTubeAPIError
 
 PT = ZoneInfo("America/Los_Angeles")
@@ -37,13 +39,13 @@ def growth_context(api, read_token, analytics_token, channel, start, end, video_
     previous_start, previous_end = window(start, end)
     if video_id:
         subject = api.owned_video(read_token, channel, video_id)
-        presets = ("overview", "daily", "traffic_sources", "search_terms", "retention",
+        presets = ("overview", "engagement", "daily", "traffic_sources", "search_terms", "retention",
                    "subscription")
     else:
         subject = api.read("channels.list", read_token, {
             "part": "snippet,statistics,contentDetails", "id": channel["youtube_id"],
         }).get("items", [])
-        presets = ("overview", "daily", "top_videos", "traffic_sources", "search_terms",
+        presets = ("overview", "engagement", "daily", "top_videos", "traffic_sources", "search_terms",
                    "geography", "devices", "subscription")
     current = {p: safe_report(api.client, analytics_token, start, end, p, video_id,
                               200 if p == "retention" else 50) for p in presets}
@@ -170,3 +172,30 @@ def derived_growth(api, read_token, analytics_token, channel, video_ids, format_
                 "Manually matched format cohort; topic, duration and distribution can confound comparison.",
                 "No competitor revenue, causal prediction, or guarantee of future performance.",
             ]}
+
+
+def reach_evidence(client, token, channel, job_id, report_id, video_id=None, limit=100, offset=0):
+    job = request(client, token, "GET", f"/jobs/{identifier(job_id)}")
+    if job.get("reportTypeId") != "channel_reach_basic_a1":
+        raise ValueError("Select a channel_reach_basic_a1 reporting job")
+    data = report_rows(client, token, job_id, report_id, limit, offset)
+    columns = data["columns"]
+    required = ("date", "channel_id", "video_id", "video_thumbnail_impressions",
+                "video_thumbnail_impressions_ctr")
+    if not columns and not data["rows"]:
+        return {**data, "source": "YouTube Reporting API channel_reach_basic_a1"}
+    if not set(required) <= set(columns):
+        raise ValueError("Unexpected reach report schema")
+    indices = [columns.index(name) for name in required]
+    output = []
+    for row in data["rows"]:
+        if len(row) != len(columns):
+            raise ValueError("Malformed reach report row")
+        selected = [row[i] for i in indices]
+        if selected[1] != channel["youtube_id"] or (video_id and selected[2] != video_id):
+            continue
+        output.append(selected)
+    return {**data, "columns": list(required), "rows": output,
+            "status": "AVAILABLE" if output else "NOT_COLLECTED_ON_PAGE",
+            "source": "YouTube Reporting API channel_reach_basic_a1",
+            "note": "Official CSV values, no aggregation; continue pagination even on an empty page."}
