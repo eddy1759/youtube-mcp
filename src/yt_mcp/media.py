@@ -30,8 +30,8 @@ def command(source: Path, output: Path, kind: str, start: float, end: float | No
             raise ValueError("End timestamp required")
         validate_clip(start, end)
         args += ["-t", str(end - start), "-map", "0:v:0", "-map", "0:a:0?",
-                 "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,"
-                        "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                 "-vf", ("scale=1080:1920:force_original_aspect_ratio=decrease,"
+                         "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1"),
                  "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
                  "-movflags", "+faststart"]
     elif kind == "frame":
@@ -55,7 +55,7 @@ def media_handler(assets: Assets):
             if lost.is_set():
                 raise RuntimeError("LEASE_LOST")
             # No arbitrary shell, filter expressions, remote inputs or output paths.
-            with subprocess.Popen(  # noqa: S603 - fixed executable and validated arguments
+            with subprocess.Popen(
                 args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             ) as process:

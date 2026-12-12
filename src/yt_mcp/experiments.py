@@ -22,7 +22,7 @@ def plan_experiment(kind: str, control: str, alternatives: list[str],
         raise ValueError("Invalid description variant")
     seed = seed if seed is not None else secrets.randbits(63)
     # Non-cryptographic PRNG intentionally used for a reproducible experimental design.
-    rng = random.Random(seed)  # noqa: S311
+    rng = random.Random(seed)
     assignments = []
     for block in range(blocks):
         order = list(range(len(variants)))
