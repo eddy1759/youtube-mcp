@@ -71,9 +71,10 @@ def workflow_progress(store, job_id):
                            (job_id,)).fetchone()
         if not job:
             raise ValueError("PUBLISH_WORKFLOW_NOT_FOUND")
+        control = conn.execute("SELECT state FROM publish_controls WHERE job_id=?", (job_id,)).fetchone()
         upload = conn.execute("SELECT state,confirmed_bytes,video_id FROM upload_checkpoints"
                               " WHERE job_id=?", (job_id,)).fetchone()
         steps = conn.execute("SELECT step,state FROM publish_steps WHERE job_id=? ORDER BY updated_at",
                              (job_id,)).fetchall()
-    return {**dict(job), "upload": dict(upload) if upload else None,
+    return {**dict(job), "status": control["state"] if control else job["status"], "upload": dict(upload) if upload else None,
             "steps": [dict(row) for row in steps]}

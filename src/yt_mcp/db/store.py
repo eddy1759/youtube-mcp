@@ -116,6 +116,7 @@ class Store:
             row = conn.execute(
                 f"SELECT * FROM jobs WHERE status = 'pending' AND kind IN ({marks})"
                 " AND NOT EXISTS (SELECT 1 FROM job_wakeups w WHERE w.job_id=jobs.id AND w.wake_at>?)"
+                " AND NOT EXISTS (SELECT 1 FROM publish_controls c WHERE c.job_id=jobs.id)"
                 " ORDER BY created_at, id LIMIT 1",
                 (*kinds, now),
             ).fetchone()

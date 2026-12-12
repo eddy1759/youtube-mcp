@@ -196,7 +196,7 @@ def workflow_handler(store, assets):
         with store.connection() as conn:
             approval = conn.execute("SELECT payload_json FROM approvals WHERE job_id=?"
                                     " AND status='approved'", (claim.id,)).fetchone()
-            prior = conn.execute("SELECT video_id FROM upload_checkpoints WHERE job_id=?"
+            prior = conn.execute("SELECT video_id,updated_at FROM upload_checkpoints WHERE job_id=?"
                                  " AND state='complete'", (claim.id,)).fetchone()
         if not approval or json.loads(approval["payload_json"]) != p:
             raise ReconciliationRequired("APPROVAL_REQUIRED")
@@ -220,6 +220,8 @@ def workflow_handler(store, assets):
                     ]]:
                         if item and checked_asset(assets, item["asset_id"], maximum)[0]["sha256"] != item["sha256"]:
                             raise ReconciliationRequired("ASSET_CHANGED")
+                if prior and time.time() - prior["updated_at"] > 86400:
+                    raise ReconciliationRequired("POST_UPLOAD_REVIEW_DEADLINE_EXCEEDED")
                 video_id = prior["video_id"] if prior else upload(claim, lost)["video_id"]
                 return execute_plan(api, token, channel, p, video_id, Steps(store, claim, lost),
                                     lost, assets)
