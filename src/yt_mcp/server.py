@@ -19,9 +19,11 @@ from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
 from yt_mcp.media import validate_clip
 from yt_mcp.metadata import preview_metadata
+from yt_mcp.mutations import channel_binding
 from yt_mcp.quota import QuotaManager
 from yt_mcp.research import search_topics
 from yt_mcp.transcription import configured_model
+from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
 
 
@@ -353,6 +355,53 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                 if not asset["filename"].endswith((".png", ".jpg", ".jpeg")):
                     raise ValueError("Thumbnail variants must be registered image assets")
         return plan_experiment(kind, control, alternatives, blocks, seed)
+
+    def prepare_video_change(video_id: str, channel: str | None, key: str, build) -> dict:
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            video = api.owned_video(token, selected, video_id)
+        return Approvals(store).prepare("video_write", key, {
+            **channel_binding(selected), "video_id": video_id, **build(video),
+        })
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_video_update(video_id: str, idempotency_key: str,
+                                channel: str | None = None, title: str | None = None,
+                                description: str | None = None, tags: list[str] | None = None,
+                                category_id: str | None = None,
+                                language: str | None = None,
+                                audio_language: str | None = None) -> dict:
+        """Prepare a metadata edit with existing fields preserved. Requires owner CLI approval."""
+        changes = {k: v for k, v in {"title": title, "description": description,
+                   "tags": tags, "categoryId": category_id, "defaultLanguage": language,
+                   "defaultAudioLanguage": audio_language}.items() if v is not None}
+        return prepare_video_change(video_id, channel, idempotency_key,
+                                    lambda video: metadata_change(video, changes))
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_visibility(video_id: str, privacy: str, idempotency_key: str,
+                              channel: str | None = None, publish_at: datetime | None = None,
+                              made_for_kids: bool | None = None,
+                              contains_synthetic_media: bool | None = None) -> dict:
+        """Prepare an exact visibility, scheduling or audience change for owner CLI approval."""
+        return prepare_video_change(video_id, channel, idempotency_key,
+                                    lambda video: visibility_change(
+                                        video, privacy, publish_at, made_for_kids,
+                                        contains_synthetic_media))
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_video_delete(video_id: str, idempotency_key: str,
+                                channel: str | None = None) -> dict:
+        """Prepare permanent deletion; only the owner CLI can approve execution."""
+        return prepare_video_change(video_id, channel, idempotency_key,
+                                    lambda video: {"operation": "delete",
+                                                   "etag": video.get("etag"),
+                                                   "title": video["snippet"]["title"]})
 
     return mcp
 

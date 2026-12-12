@@ -11,9 +11,11 @@ from yt_mcp.assets import Assets
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
 from yt_mcp.media import media_handler
+from yt_mcp.mutations import approved_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.transcription import transcription_handler
 from yt_mcp.upload import ReconciliationRequired
+from yt_mcp.video_writes import execute_video
 
 logger = logging.getLogger(__name__)
 Handler = Callable[[Claim, threading.Event], dict]
@@ -93,7 +95,8 @@ def main() -> None:
     worker = Worker(store, {"diagnostics": diagnostics,
                             "private_upload": upload_handler(store, assets),
                             "media": media_handler(assets),
-                            "transcription": transcription_handler(store, assets)})
+                            "transcription": transcription_handler(store, assets),
+                            "video_write": approved_handler(store, execute_video)})
     stop = threading.Event()
 
     def request_stop(signum, frame):
