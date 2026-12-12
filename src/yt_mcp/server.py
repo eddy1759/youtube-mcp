@@ -42,7 +42,13 @@ from yt_mcp.mutations import channel_binding
 from yt_mcp.quota import QuotaManager
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
-from yt_mcp.research import search_topics
+from yt_mcp.research import (
+    competitor_videos,
+    niche_evidence,
+    popular_videos,
+    search_channels,
+    search_topics,
+)
 from yt_mcp.templates import Templates
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
@@ -201,13 +207,18 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     )
     def yt_research_topic(query: str, channel: str | None = None, max_results: int = 25,
                           published_after: datetime | None = None,
-                          page_token: str | None = None) -> dict:
+                          page_token: str | None = None, order: str = "relevance",
+                          region: str | None = None, language: str | None = None,
+                          duration: str = "any", published_before: datetime | None = None,
+                          channel_id: str | None = None) -> dict:
         """Retrieve public search evidence for the host AI to research; no estimated RPM."""
         selected = channels.resolve(channel)
         token = access_token(store, selected)
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return search_topics(api, token, query, max_results, published_after, page_token)
+            return search_topics(api, token, query, max_results, published_after, page_token,
+                                 order=order, region=region, language=language, duration=duration,
+                                 published_before=published_before, channel_id=channel_id)
 
     @mcp.tool(
         annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -682,6 +693,54 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         _, data = checked_asset(assets, asset_id, MAX_THUMB)
         info = thumbnail_info(data)
         return Image(data=data, format="jpeg" if info["mime"] == "image/jpeg" else "png")
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_research_niches(queries: list[str], channel: str | None = None,
+                           max_results: int = 15, region: str | None = None,
+                           language: str | None = None,
+                           published_after: datetime | None = None) -> dict:
+        """Gather comparative public evidence; host AI identifies editorial gaps and ideas."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return niche_evidence(api, access_token(store, selected), queries,
+                                  max_results=max_results, region=region, language=language,
+                                  published_after=published_after)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_research_channels(query: str, channel: str | None = None, max_results: int = 15,
+                             page_token: str | None = None) -> dict:
+        """Discover public channels and official subscriber/video statistics."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return search_channels(api, access_token(store, selected), query,
+                                   max_results, page_token)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_competitor_videos(channel_id: str, channel: str | None = None,
+                             max_results: int = 25, page_token: str | None = None) -> dict:
+        """Read public uploads and official statistics of a comparison channel."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return competitor_videos(api, access_token(store, selected), channel_id,
+                                     max_results, page_token)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_popular_videos(region: str, channel: str | None = None,
+                          category_id: str | None = None, max_results: int = 25,
+                          page_token: str | None = None) -> dict:
+        """Retrieve YouTube's official regional popularity chart, not a demand estimate."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return popular_videos(api, access_token(store, selected), region,
+                                  category_id, max_results, page_token)
 
     return mcp
 
