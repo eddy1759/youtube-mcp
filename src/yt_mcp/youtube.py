@@ -107,7 +107,7 @@ class YouTubeData:
         if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
             raise ValueError("Invalid video ID")
         result = self.read("videos.list", token, {
-            "part": "snippet,status,contentDetails,statistics", "id": video_id,
+            "part": "snippet,status,contentDetails,statistics,localizations", "id": video_id,
         })
         items = result.get("items", [])
         if len(items) != 1 or items[0].get("snippet", {}).get("channelId") != channel["youtube_id"]:

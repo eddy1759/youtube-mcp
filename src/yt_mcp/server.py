@@ -13,6 +13,7 @@ from yt_mcp.analytics import report
 from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
 from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, MONETARY_SCOPE, access_token
+from yt_mcp.branding import branding_change, get_profile, localization_change
 from yt_mcp.channels import Channels
 from yt_mcp.community import (
     owned_comment,
@@ -601,6 +602,54 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         else:
             raise ValueError("Invalid reporting operation")
         return Approvals(store).prepare("reporting_write", idempotency_key, p)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_channel_profile(channel: str | None = None) -> dict:
+        """Retrieve the channel's profile, statistics, branding and localizations."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return get_profile(api, access_token(store, selected), selected)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_branding(idempotency_key: str, channel: str | None = None,
+                            description: str | None = None, keywords: str | None = None,
+                            country: str | None = None, language: str | None = None,
+                            trailer_video_id: str | None = None) -> dict:
+        """Prepare channel branding; title/profile photo changes require YouTube Studio."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        changes = {k: v for k, v in {"description": description, "keywords": keywords,
+                   "country": country, "defaultLanguage": language,
+                   "unsubscribedTrailer": trailer_video_id}.items() if v is not None}
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            profile = get_profile(api, token, selected)
+            if trailer_video_id:
+                api.owned_video(token, selected, trailer_video_id)
+        return Approvals(store).prepare("branding_write", idempotency_key, {
+            **channel_binding(selected), **branding_change(profile, changes),
+        })
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_localizations(translations: dict[str, dict[str, str]], idempotency_key: str,
+                                 channel: str | None = None, video_id: str | None = None) -> dict:
+        """Merge host-generated translations into existing video or channel localizations."""
+        if video_id:
+            return prepare_video_change(video_id, channel, idempotency_key,
+                                        lambda video: {"operation": "update",
+                                                       **localization_change(video, translations)})
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            profile = get_profile(api, token, selected)
+        return Approvals(store).prepare("branding_write", idempotency_key, {
+            **channel_binding(selected), **localization_change(profile, translations, channel=True),
+        })
 
     return mcp
 

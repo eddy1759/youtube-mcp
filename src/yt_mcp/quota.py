@@ -15,6 +15,7 @@ COSTS: dict[str, tuple[str, int]] = {
     "videos.insert": ("uploads", 1),
     "search.list": ("search", 1),
     "channels.list": ("general", 1),
+    "channels.update": ("general", 50),
     "videos.list": ("general", 1),
     "playlistItems.list": ("general", 1),
     "playlists.list": ("general", 1),

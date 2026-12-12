@@ -12,6 +12,8 @@ STATUS = ("privacyStatus", "publishAt", "license", "embeddable", "publicStatsVie
 
 
 def snapshot(video: dict, part: str) -> dict:
+    if part == "localizations":
+        return video.get("localizations", {})
     keys = SNIPPET if part == "snippet" else STATUS
     return {k: video[part][k] for k in keys if k in video[part]}
 
@@ -62,7 +64,7 @@ def execute_video(api, token, channel, payload, lost) -> dict:
               headers={"If-Match": current["etag"]})
         return {"video_id": video_id, "status": "deleted"}
     part = payload["part"]
-    if part not in ("snippet", "status"):
+    if part not in ("snippet", "status", "localizations"):
         raise ValueError("Invalid writable part")
     if snapshot(current, part) != payload["before"]:
         raise ReconciliationRequired("VIDEO_CHANGED_SINCE_APPROVAL")
