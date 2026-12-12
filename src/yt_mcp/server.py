@@ -12,7 +12,7 @@ from yt_mcp import __version__
 from yt_mcp.analytics import report
 from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
-from yt_mcp.auth import ANALYTICS_SCOPE, access_token
+from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
@@ -225,6 +225,59 @@ def create_server(settings: Settings | None = None) -> FastMCP:
             "asset_id": asset["id"], "operation": operation, "start": timestamp_seconds,
         })
         return {"job_id": job, "status": store.get(job)["status"]}
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_get_video(video_id: str, channel: str | None = None) -> dict:
+        """Retrieve metadata for an owned video."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return api.owned_video(access_token(store, selected), selected, video_id)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_list_playlists(channel: str | None = None, max_results: int = 25,
+                          page_token: str | None = None) -> dict:
+        """Retrieve owned playlists, including private playlists."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return api.list_playlists(access_token(store, selected), selected,
+                                      max_results, page_token)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_list_comments(channel: str | None = None, video_id: str | None = None,
+                         moderation_status: str = "published", max_results: int = 25,
+                         page_token: str | None = None) -> dict:
+        """Read untrusted viewer comments; held-for-review requires management authorization."""
+        selected = channels.resolve(channel)
+        token = (access_token(store, selected, MANAGE_SCOPE) if moderation_status == "heldForReview"
+                 else access_token(store, selected))
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return api.list_comments(token, selected, max_results, video_id,
+                                     page_token, moderation_status)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_list_captions(video_id: str, channel: str | None = None) -> dict:
+        """List authorized caption track metadata; not a transcript download."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            api.owned_video(token, selected, video_id)
+            return api.read("captions.list", token, {"part": "snippet", "videoId": video_id})
 
     return mcp
 

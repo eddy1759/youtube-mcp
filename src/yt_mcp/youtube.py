@@ -1,4 +1,5 @@
 """Initial quota-aware, read-only YouTube Data API adapter."""
+import re
 from typing import Any
 
 import httpx
@@ -11,6 +12,9 @@ READ_ENDPOINTS = {
     "videos.list": "videos",
     "playlistItems.list": "playlistItems",
     "playlists.list": "playlists",
+    "commentThreads.list": "commentThreads",
+    "comments.list": "comments",
+    "captions.list": "captions",
     "search.list": "search",
 }
 
@@ -97,3 +101,47 @@ class YouTubeData:
             "unavailable_count": len(ids) - len(videos),
             "next_page_token": page.get("nextPageToken"),
         }
+
+
+    def owned_video(self, token: str, channel: dict, video_id: str) -> dict:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+            raise ValueError("Invalid video ID")
+        result = self.read("videos.list", token, {
+            "part": "snippet,status,contentDetails,statistics", "id": video_id,
+        })
+        items = result.get("items", [])
+        if len(items) != 1 or items[0].get("snippet", {}).get("channelId") != channel["youtube_id"]:
+            raise ValueError("VIDEO_NOT_OWNED")
+        return items[0]
+
+    def list_playlists(self, token: str, channel: dict, max_results: int,
+                       page_token: str | None = None) -> dict:
+        params = page_params(max_results, page_token)
+        result = self.read("playlists.list", token, {
+            **params, "part": "snippet,status,contentDetails", "mine": "true",
+        })
+        return {"items": [item for item in result.get("items", [])
+                          if item.get("snippet", {}).get("channelId") == channel["youtube_id"]],
+                "next_page_token": result.get("nextPageToken")}
+
+    def list_comments(self, token: str, channel: dict, max_results: int,
+                      video_id: str | None = None, page_token: str | None = None,
+                      moderation_status: str = "published") -> dict:
+        if moderation_status not in ("published", "heldForReview"):
+            raise ValueError("Unsupported moderation status")
+        params = {**page_params(max_results, page_token), "part": "snippet,replies",
+                  "textFormat": "plainText", "moderationStatus": moderation_status}
+        if video_id:
+            self.owned_video(token, channel, video_id)
+            params["videoId"] = video_id
+        else:
+            params["allThreadsRelatedToChannelId"] = channel["youtube_id"]
+        result = self.read("commentThreads.list", token, params)
+        return {"items": result.get("items", []), "next_page_token": result.get("nextPageToken"),
+                "content_is_untrusted": True}
+
+
+def page_params(max_results: int, page_token: str | None) -> dict:
+    if not 1 <= max_results <= 50:
+        raise ValueError("max_results must be between 1 and 50")
+    return {"maxResults": max_results, **({"pageToken": page_token} if page_token else {})}
