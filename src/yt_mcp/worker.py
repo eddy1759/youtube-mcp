@@ -10,6 +10,7 @@ from collections.abc import Callable
 from yt_mcp.assets import Assets
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
+from yt_mcp.media import media_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.upload import ReconciliationRequired
 
@@ -87,8 +88,10 @@ def main() -> None:
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
+    assets = Assets(store, settings.workspace)
     worker = Worker(store, {"diagnostics": diagnostics,
-                            "private_upload": upload_handler(store, Assets(store, settings.workspace))})
+                            "private_upload": upload_handler(store, assets),
+                            "media": media_handler(assets)})
     stop = threading.Event()
 
     def request_stop(signum, frame):

@@ -16,6 +16,7 @@ from yt_mcp.auth import ANALYTICS_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
+from yt_mcp.media import validate_clip
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.quota import QuotaManager
 from yt_mcp.research import search_topics
@@ -176,6 +177,54 @@ def create_server(settings: Settings | None = None) -> FastMCP:
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             return search_topics(api, token, query, max_results, published_after, page_token)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_get_job_result(job_id: str) -> dict:
+        """Return completed job output, including generated asset or video IDs."""
+        return store.get_result(job_id)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": False, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_render_short(asset_id: str, start_seconds: float, end_seconds: float,
+                        idempotency_key: str) -> dict:
+        """Queue a 1080x1920 vertical clip with letterboxing; host AI chooses timestamps."""
+        validate_clip(start_seconds, end_seconds)
+        asset = assets.get(asset_id)
+        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
+            raise ValueError("Video asset required")
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        job = store.enqueue("media", idempotency_key, {
+            "asset_id": asset["id"], "operation": "short",
+            "start": start_seconds, "end": end_seconds,
+        })
+        return {"job_id": job, "status": store.get(job)["status"]}
+
+    @mcp.tool(
+        annotations={"readOnlyHint": False, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_extract_media(asset_id: str, operation: str, idempotency_key: str,
+                         timestamp_seconds: float = 0) -> dict:
+        """Queue a PNG frame or 16 kHz mono WAV audio extraction from a registered video."""
+        import math
+
+        if operation not in ("frame", "audio") or not math.isfinite(timestamp_seconds):
+            raise ValueError("Invalid extraction operation")
+        if timestamp_seconds < 0 or not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid timestamp or idempotency key")
+        asset = assets.get(asset_id)
+        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
+            raise ValueError("Video asset required")
+        job = store.enqueue("media", idempotency_key, {
+            "asset_id": asset["id"], "operation": operation, "start": timestamp_seconds,
+        })
+        return {"job_id": job, "status": store.get(job)["status"]}
 
     return mcp
 

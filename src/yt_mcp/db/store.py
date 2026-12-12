@@ -205,3 +205,14 @@ class Store:
                 (error_code, now, claim.id, claim.owner, claim.fence, now),
             )
             return cursor.rowcount == 1
+
+
+    def get_result(self, job_id: str) -> dict | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT status,result_json FROM jobs WHERE id=?", (job_id,)
+            ).fetchone()
+        if row is None:
+            raise ValueError("JOB_NOT_FOUND")
+        return {"status": row["status"],
+                "result": json.loads(row["result_json"]) if row["result_json"] else None}
