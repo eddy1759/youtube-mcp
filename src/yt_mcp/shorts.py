@@ -130,7 +130,7 @@ def render(source: Path, output: Path, info: dict, p: dict, lost,
     result = probe(output)
     if (result["width"], result["height"]) != (1080, 1920):
         raise RuntimeError("SHORT_GEOMETRY_INVALID")
-    if result["duration_seconds"] > 180.25 or abs(result["duration_seconds"] - (end-start)) > 0.5:
+    if result["duration_seconds"] > 180.001 or abs(result["duration_seconds"] - (end-start)) > 0.5:
         raise RuntimeError("SHORT_DURATION_INVALID")
     return {**result, "subtitle_cues": subtitle_count}
 

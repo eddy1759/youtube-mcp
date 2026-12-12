@@ -111,8 +111,7 @@ def main() -> None:
                                                                 scope=ANALYTICS_SCOPE),
                             "branding_write": approved_handler(store, execute_branding),
                             "branding_asset_write": approved_handler(store, execute_branding_asset(assets)),
-                            "short": short_handler(assets),
-                            "short_batch_manifest": diagnostics})
+                            "short": short_handler(assets)})
     stop = threading.Event()
 
     def request_stop(signum, frame):

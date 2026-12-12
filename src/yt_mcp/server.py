@@ -776,10 +776,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             payloads.append({"asset_id": asset["id"], "start": start, "end": end,
                              "focus_x": x, "focus_y": y, "framing": framing,
                              "caption_asset_id": caption_asset_id})
-        # A manifest binds the entire batch to the same key before individual jobs are created.
-        manifest = store.enqueue("short_batch_manifest", idempotency_key, {"segments": payloads})
-        jobs = [store.enqueue("short", f"{manifest}:{i}", p) for i, p in enumerate(payloads)]
-        return {"batch_id": manifest, "job_ids": jobs,
+        batch = store.enqueue_short_batch(idempotency_key, payloads)
+        return {**batch,
                 "note": "Each clip is independently rendered; inspect each job for its result."}
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,

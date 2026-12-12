@@ -76,7 +76,7 @@ def niche_evidence(api, token, queries: list[str], *, max_results: int = 15,
                    published_after: datetime | None = None) -> dict:
     if not 1 <= len(queries) <= 5 or not 1 <= max_results <= 25:
         raise ValueError("Use 1–5 queries and at most 25 results each")
-    if len(set(q.strip().casefold() for q in queries)) != len(queries):
+    if len({q.strip().casefold() for q in queries}) != len(queries):
         raise ValueError("Duplicate research queries")
     samples = []
     for query in queries:

@@ -241,3 +241,42 @@ class Store:
                     "error_code": row["error_code"], "confirmed_bytes": row["confirmed_bytes"] or 0,
                     "total_bytes": json.loads(row["payload_json"])["size_bytes"],
                     "video_id": row["video_id"]}
+
+
+    def enqueue_short_batch(self, key: str, segments: list[dict]) -> dict:
+        """Atomically bind the manifest and all children; retries return identical IDs."""
+        if not 1 <= len(key) <= 100 or not 1 <= len(segments) <= 10:
+            raise ValueError("Invalid batch")
+        encoded = json.dumps({"segments": segments}, sort_keys=True, separators=(",", ":"),
+                             allow_nan=False)
+        with self.transaction() as conn:
+            old = conn.execute(
+                "SELECT * FROM jobs WHERE kind='short_batch_manifest' AND idempotency_key=?",
+                (key,),
+            ).fetchone()
+            if old:
+                if old["payload_json"] != encoded:
+                    raise IdempotencyConflict("Batch parameters changed")
+                if old["status"] != "completed":
+                    raise ValueError("BATCH_RECONCILIATION_REQUIRED")
+                result = json.loads(old["result_json"])
+                if "job_ids" not in result:
+                    raise ValueError("BATCH_RECONCILIATION_REQUIRED")
+                return result
+            batch_id = str(uuid.uuid4())
+            jobs = [str(uuid.uuid4()) for _ in segments]
+            result = {"batch_id": batch_id, "job_ids": jobs}
+            now = time.time()
+            conn.execute(
+                "INSERT INTO jobs(id,kind,idempotency_key,payload_json,status,result_json,"
+                "created_at,updated_at) VALUES (?,'short_batch_manifest',?,?,'completed',?,?,?)",
+                (batch_id, key, encoded, json.dumps(result), now, now),
+            )
+            for i, (job, payload) in enumerate(zip(jobs, segments, strict=True)):
+                conn.execute(
+                    "INSERT INTO jobs(id,kind,idempotency_key,payload_json,status,created_at,updated_at)"
+                    " VALUES (?,'short',?,?,'pending',?,?)",
+                    (job, f"{batch_id}:{i}", json.dumps(payload, sort_keys=True,
+                     separators=(",", ":"), allow_nan=False), now, now),
+                )
+            return result
