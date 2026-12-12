@@ -43,6 +43,7 @@ def auto_focus(source: Path, start: float, end: float, lost) -> dict:
             raise RuntimeError("LEASE_LOST")
         result = subprocess.run(
             [exe, "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+             "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm",
              "-ss", str(start + fraction * (end-start)), "-i", str(source),
              "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=640:-2",
              "-f", "image2pipe", "-vcodec", "png", "pipe:1"],

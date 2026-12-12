@@ -21,7 +21,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv python install 3.12
-      - run: uv sync
-      - run: uv run ruff check .
-      - run: uv run pytest -q
+      - name: Install FFmpeg (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Verify media tools
+        run: |
+          ffmpeg -version
+          ffprobe -version
+      - run: uv sync --extra shorts-auto
+      - run: uv run --extra shorts-auto ruff check .
+      - run: uv run --extra shorts-auto pytest -q
       - run: uv build

@@ -4,6 +4,7 @@ import threading
 
 import pytest
 
+from yt_mcp.reframe import auto_focus
 from yt_mcp.shorts import clipped_srt, filters, probe, render, validate_segment
 
 
@@ -36,3 +37,15 @@ def test_real_ffmpeg_short(tmp_path):
                     (b"1\n00:00:00,000 --> 00:00:00,800\nCaption\n", ".srt"))
     assert (result["width"], result["height"]) == (1080, 1920)
     assert result["subtitle_cues"] == 1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg not installed")
+def test_real_face_free_clip_reports_center_fallback(tmp_path):
+    pytest.importorskip("cv2")
+    source = tmp_path / "source.mp4"
+    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                    "color=c=blue:s=320x180:r=10:d=2", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(source)], check=True, timeout=30)
+    focus = auto_focus(source, 0, 1, threading.Event())
+    assert focus["method"] == "center_fallback"
+    assert focus["samples_with_faces"] == 0

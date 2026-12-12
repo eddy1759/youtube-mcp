@@ -14,6 +14,7 @@ from yt_mcp.reframe import auto_focus
 from yt_mcp.transcription import srt_time
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm")
+DEMUXERS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
 CUE = re.compile(r"^((?:\d{2,}:)?\d{2}:\d{2}[,.]\d{3})\s+-->\s+"
                  r"((?:\d{2,}:)?\d{2}:\d{2}[,.]\d{3})(?:\s.*)?$")
 
@@ -23,7 +24,7 @@ def probe(path: Path) -> dict:
     if not exe:
         raise RuntimeError("FFPROBE_NOT_INSTALLED")
     result = subprocess.run(
-        [exe, "-v", "error", "-protocol_whitelist", "file,pipe", "-show_format",
+        [exe, "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", DEMUXERS, "-show_format",
          "-show_streams", "-of", "json", str(path)],
         capture_output=True, timeout=30, check=True,
     )
@@ -110,7 +111,8 @@ def render(source: Path, output: Path, info: dict, p: dict, lost,
             subtitle_count = len(re.findall(r"(?m)^\d+$", text))
     args = [
         exe, "-nostdin", "-hide_banner", "-loglevel", "error",
-        "-protocol_whitelist", "file,pipe", "-ss", str(start), "-i", str(source),
+        "-protocol_whitelist", "file,pipe", "-format_whitelist", DEMUXERS,
+        "-ss", str(start), "-i", str(source),
         "-t", str(end-start), "-map", f"0:{info['video_index']}", "-map", "0:a:0?",
         "-vf", filters(p["framing"], p["focus_x"], p["focus_y"], subtitle_count > 0),
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart",
