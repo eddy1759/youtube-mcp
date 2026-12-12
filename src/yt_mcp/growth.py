@@ -124,7 +124,7 @@ def compare_cohort(rows):
         return {"status": "INSUFFICIENT_DATA", "sample_size": len(valid)}
     values = [r["views"] for r in valid]
     median = statistics.median(values)
-    mad = statistics.median(abs(v-median) for v in values)
+    mad = statistics.median(abs(v - median) for v in values)
     if median <= 0:
         return {"status": "INSUFFICIENT_BASELINE", "sample_size": len(valid)}
     results = []

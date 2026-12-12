@@ -21,7 +21,7 @@ VIDEO_DEMUXERS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
 
 def bounded_number(value, low, high):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("Numeric value required")
+        raise TypeError("Numeric value required")
     if not math.isfinite(value) or not low <= value <= high:
         raise ValueError("Numeric value outside limits")
     return float(value)
@@ -194,8 +194,8 @@ def render_production(assets, p, root, lost):
         audio_duration(music)
         args += ["-protocol_whitelist", "file,pipe", "-format_whitelist", AUDIO_DEMUXERS,
                  "-stream_loop", "-1", "-i", str(music),
-                 "-filter_complex", f"[1:a]volume={p['music_volume']:.4f}[bg];"
-                 "[0:a][bg]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]",
+                 "-filter_complex", (f"[1:a]volume={p['music_volume']:.4f}[bg];"
+                 "[0:a][bg]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]"),
                  "-map", "0:v:0", "-map", "[a]"]
     else:
         args += ["-map", "0:v:0", "-map", "0:a:0"]
