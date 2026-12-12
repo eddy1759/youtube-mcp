@@ -4,11 +4,16 @@ import logging
 import sys
 from collections.abc import Sequence
 
+import httpx
 from fastmcp import FastMCP
 
 from yt_mcp import __version__
+from yt_mcp.auth import access_token
+from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
+from yt_mcp.quota import QuotaManager
+from yt_mcp.youtube import YouTubeData
 
 
 def create_server(settings: Settings | None = None) -> FastMCP:
@@ -17,6 +22,7 @@ def create_server(settings: Settings | None = None) -> FastMCP:
     store = Store(settings.database_path)
     store.initialize()
     mcp = FastMCP("YouTube MCP")
+    channels = Channels(store)
 
     @mcp.tool(
         annotations={
@@ -59,6 +65,38 @@ def create_server(settings: Settings | None = None) -> FastMCP:
         if job is None:
             raise ValueError("JOB_NOT_FOUND")
         return job
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_list_channels() -> list[dict]:
+        """List registered YouTube channels and their local aliases."""
+        return channels.list()
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_get_quota(channel: str | None = None) -> dict:
+        """Return the selected Google project's estimated local daily quota usage."""
+        selected = channels.resolve(channel)
+        return QuotaManager(store, selected["project_id"]).snapshot()
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_list_videos(channel: str | None = None, max_results: int = 25,
+                       page_token: str | None = None) -> dict:
+        """List accessible uploads, including private and scheduled videos, with pagination."""
+        if not 1 <= max_results <= 50:
+            raise ValueError("max_results must be between 1 and 50")
+        selected = channels.resolve(channel)
+        token = access_token(store, selected)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return api.list_channel_videos(token, selected, max_results, page_token)
 
     return mcp
 

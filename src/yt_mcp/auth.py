@@ -6,6 +6,9 @@ from pathlib import Path
 import httpx
 import keyring
 from google_auth_oauthlib.flow import InstalledAppFlow
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from filelock import FileLock
 
 from yt_mcp.channels import ALIAS, Channels
 from yt_mcp.db.store import Store
@@ -16,12 +19,7 @@ SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 SERVICE = "youtube-mcp.google-oauth"
 
 
-def connect_channel(store: Store, alias: str, client_secrets: Path) -> dict:
-    if not ALIAS.fullmatch(alias):
-        raise ValueError("Invalid channel alias")
-    registry = Channels(store)
-    if any(row["alias"].lower() == alias.lower() for row in registry.list()):
-        raise ValueError("Channel alias already exists")
+def os_keyring():
     backend = keyring.get_keyring()
     # Avoid known plaintext/file-based fallback keyrings.
     if not backend.__class__.__module__.startswith((
@@ -29,6 +27,16 @@ def connect_channel(store: Store, alias: str, client_secrets: Path) -> dict:
         "keyring.backends.SecretService", "keyring.backends.kwallet",
     )):
         raise RuntimeError("Configure an OS-backed keyring before connecting a channel")
+    return backend
+
+
+def connect_channel(store: Store, alias: str, client_secrets: Path) -> dict:
+    if not ALIAS.fullmatch(alias):
+        raise ValueError("Invalid channel alias")
+    registry = Channels(store)
+    if any(row["alias"].lower() == alias.lower() for row in registry.list()):
+        raise ValueError("Channel alias already exists")
+    backend = os_keyring()
     config = json.loads(client_secrets.read_text(encoding="utf-8"))
     installed = config.get("installed", {})
     project_id = installed.get("project_id")
@@ -54,3 +62,25 @@ def connect_channel(store: Store, alias: str, client_secrets: Path) -> dict:
     except Exception:
         backend.delete_password(SERVICE, internal_id)
         raise
+
+
+def access_token(store: Store, channel: dict) -> str:
+    """Serialize refresh across desktop clients and the worker."""
+    internal_id = str(uuid.UUID(channel["id"]))
+    backend = os_keyring()
+    locks = store.path.parent / "locks"
+    locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with FileLock(str(locks / f"{internal_id}.lock"), timeout=35):
+        raw = backend.get_password(SERVICE, internal_id)
+        if not raw:
+            raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED")
+        try:
+            credentials = Credentials.from_authorized_user_info(json.loads(raw), scopes=[SCOPE])
+            if not credentials.valid:
+                credentials.refresh(Request())
+                backend.set_password(SERVICE, internal_id, credentials.to_json())
+            if not credentials.token:
+                raise RuntimeError("Missing access token")
+            return credentials.token
+        except Exception:
+            raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED") from None
