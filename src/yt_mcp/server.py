@@ -39,7 +39,8 @@ from yt_mcp.media_writes import (
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
 from yt_mcp.quota import QuotaManager
-from yt_mcp.reporting import list_reporting, report_rows, request as reporting_request
+from yt_mcp.reporting import list_reporting, report_rows
+from yt_mcp.reporting import request as reporting_request
 from yt_mcp.research import search_topics
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
