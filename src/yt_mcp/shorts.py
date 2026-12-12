@@ -10,6 +10,7 @@ from pathlib import Path
 
 from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import MAX_CAPTION, checked_asset, validate_caption
+from yt_mcp.reframe import auto_focus
 from yt_mcp.transcription import srt_time
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm")
@@ -74,7 +75,7 @@ def validate_segment(start: float, end: float, duration: float, framing: str,
     validate_clip(start, end)
     if end > duration + 0.001:
         raise ValueError("Clip exceeds source duration")
-    if framing not in ("crop", "pad") or not all(
+    if framing not in ("crop", "pad", "auto") or not all(
         math.isfinite(x) and 0 <= x <= 1 for x in (focus_x, focus_y)
     ):
         raise ValueError("Invalid framing or focal point")
@@ -144,13 +145,22 @@ def short_handler(assets):
         if p.get("caption_asset_id"):
             row, data = checked_asset(assets, p["caption_asset_id"], MAX_CAPTION)
             subtitle_data = (data, Path(row["filename"]).suffix)
+        framing_info = {"method": "host_selected"}
+        render_payload = dict(p)
+        if p["framing"] == "auto":
+            validate_segment(p["start"], p["end"], info["duration_seconds"], "auto",
+                             p["focus_x"], p["focus_y"])
+            framing_info = auto_focus(source, p["start"], p["end"], lost)
+            render_payload.update({"framing": "crop", "focus_x": framing_info["focus_x"],
+                                   "focus_y": framing_info["focus_y"]})
         with tempfile.TemporaryDirectory(dir=assets.root) as tmp:
             output = Path(tmp) / "short.mp4"
-            result = render(source, output, info, p, lost, subtitle_data)
+            result = render(source, output, info, render_payload, lost, subtitle_data)
             asset = assets.register(output)
         return {"asset_id": asset["id"], "operation": "short", **result,
                 "start_seconds": p["start"], "end_seconds": p["end"],
-                "framing": p["framing"], "focus": [p["focus_x"], p["focus_y"]]}
+                "framing": p["framing"], "focus": [render_payload["focus_x"], render_payload["focus_y"]],
+                "framing_details": framing_info}
     return execute
 
 

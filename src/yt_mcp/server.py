@@ -756,7 +756,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_render_shorts_batch(asset_id: str, segments: list[dict[str, float]],
                                 idempotency_key: str, framing: str = "crop",
                                 caption_asset_id: str | None = None) -> dict:
-        """Queue up to ten vertical clips with optional per-clip focal points and subtitles."""
+        """Queue up to ten clips with crop, pad or optional offline face-guided auto framing."""
         if not 1 <= len(segments) <= 10 or not 1 <= len(idempotency_key) <= 100:
             raise ValueError("Invalid batch size or idempotency key")
         asset = assets.get(asset_id)
