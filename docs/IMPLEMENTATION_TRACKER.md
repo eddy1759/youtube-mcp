@@ -12,7 +12,8 @@ Development preview. A checked item means source implementation exists; it does 
 - [x] Private 16 MiB resumable uploads, confirmed checkpoints and active-session recovery.
 - [x] Owner CLI direct HTTPS URL import with DNS pinning, redirects and bounded size.
 - [x] Separate approved public/unlisted/private visibility and eligible scheduling operations.
-- [ ] Unified upload-plus-thumbnail/captions/playlists saga, processing-state checks, cancellation and safe retries.
+- [x] Unified private-first publishing saga, video/caption processing checks, durable post-upload steps and safe-boundary pause/resume/cancel/retry.
+- [ ] Live provider verification of unified workflow and in-flight interruption/reconciliation operator tooling.
 - [ ] Live Google OAuth and private upload/restart tests.
 - [ ] Revocation, retention/deletion, audit and credential cleanup lifecycle.
 - [ ] Content probing of staged imports, further security testing and dependency lockfile.
@@ -32,7 +33,8 @@ Development preview. A checked item means source implementation exists; it does 
 - [ ] Studio-only channel title, handle and profile-picture edits remain manual.
 - [ ] Complete custom metric/dimension registry, report exports and scheduled synchronization.
 - [ ] Live provider validation and API data retention/deletion requirements.
-- [ ] Derived metric approval and validated growth scores.
+- [x] Video/channel growth evidence, prior-window diagnostics, official reach reports, and policy-gated age-matched cohort outliers and historical publishing-time analysis.
+- [ ] Obtain actual YouTube derived-metric approval before enabling the gated cohort tool; live data validation and broader competitor scoring remain outstanding.
 
 ## Phase 3 — media and transcription
 
@@ -43,8 +45,9 @@ Development preview. A checked item means source implementation exists; it does 
 - [x] Transcript-led Shorts segment selection, atomic batches, crop/pad and optional sampled face-guided framing, timed subtitle burn-in and output validation.
 - [x] Real FFmpeg render and optional OpenCV fallback tests added to CI; verify actual CI results before release.
 - [ ] Live Gemini tests, long-audio splitting, cleanup retries and offline Whisper.
-- [ ] Advanced thumbnail text/branding composition, image generation via host and continuous subject tracking.
-- [ ] Full faceless-video production workflow.
+- [x] Headline thumbnail composition with layout, contrast and colors.
+- [x] Host-directed documentary production: registered storyboard visuals, optional local Piper narration, timing, scene assembly, background music, supplied timed subtitles and validated video output.
+- [ ] Verify real Piper voice model, native Blender/Colab render adapters, generated visual integrations and continuous subject tracking. Host-provided/generated visual assets and manually imported renders are supported.
 
 ## Phase 4 — experiments and reliability
 
@@ -53,7 +56,7 @@ Development preview. A checked item means source implementation exists; it does 
 - [ ] Recurring workflow scheduler and job lifecycle administration.
 - [ ] Live experiment policy approval, scheduling, statistical validation and winner application.
 - [ ] Mandatory load, fault-injection and security testing; OS service setup.
-- [ ] Live experiments and derived metrics remain disabled.
+- [ ] Live experiments remain disabled; derived growth metrics require project-specific policy approval and are disabled by default.
 
 ## Phase 5 — remote access
 
