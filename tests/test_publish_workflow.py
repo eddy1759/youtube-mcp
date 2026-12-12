@@ -42,6 +42,7 @@ def test_caption_wait_never_replays_or_publishes_early(tmp_path, monkeypatch):
     store.initialize()
     job = store.enqueue("publish_workflow", "a", {})
     claim = store.claim("w", ("publish_workflow",))
+    assert claim.id == job
     lost = threading.Event()
     steps = Steps(store, claim, lost)
     calls = []
