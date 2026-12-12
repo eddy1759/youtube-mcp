@@ -1,4 +1,4 @@
-"""MCP entrypoint. HTTP deliberately remains disabled until authorization is ready."""
+"""MCP entrypoint with local and explicitly enabled remote transports."""
 import argparse
 import logging
 import sys
@@ -24,12 +24,17 @@ from yt_mcp.transcription import configured_model
 from yt_mcp.youtube import YouTubeData
 
 
-def create_server(settings: Settings | None = None) -> FastMCP:
+def create_server(settings: Settings | None = None, *, remote: bool = False) -> FastMCP:
     settings = settings or Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
-    mcp = FastMCP("YouTube MCP")
+    if remote:
+        from yt_mcp.remote import remote_options
+
+        mcp = FastMCP("YouTube MCP", **remote_options())
+    else:
+        mcp = FastMCP("YouTube MCP")
     channels = Channels(store)
     assets = Assets(store, settings.workspace)
 
@@ -43,7 +48,7 @@ def create_server(settings: Settings | None = None) -> FastMCP:
     )
     def yt_health() -> dict[str, str]:
         """Return the local MCP version and process health without exposing secrets."""
-        return {"status": "ok", "version": __version__, "mode": "local"}
+        return {"status": "ok", "version": __version__, "mode": "remote" if remote else "local"}
 
     @mcp.tool(
         annotations={
@@ -328,9 +333,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
-    if args.transport != "stdio":
-        parser.error("HTTP is disabled until Phase 5 OAuth and remote permissions are implemented")
-    create_server().run(transport="stdio", show_banner=False)
+    if args.transport == "stdio":
+        create_server().run(transport="stdio", show_banner=False)
+        return
+    if args.host != "127.0.0.1":
+        parser.error("Remote mode must bind to 127.0.0.1 behind an HTTPS tunnel")
+    try:
+        mcp = create_server(remote=True)
+    except (ValueError, OSError):
+        parser.error("Remote OAuth setup is missing or invalid; see docs/REMOTE_SETUP.md")
+    mcp.run(transport="http", host="127.0.0.1", port=args.port, path="/mcp", show_banner=False)
 
 
 if __name__ == "__main__":
