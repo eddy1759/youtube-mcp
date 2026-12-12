@@ -7,6 +7,7 @@ from datetime import date, datetime
 
 import httpx
 from fastmcp import FastMCP
+from fastmcp.utilities.types import Image
 
 from yt_mcp import __version__
 from yt_mcp.analytics import report
@@ -42,6 +43,7 @@ from yt_mcp.quota import QuotaManager
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
 from yt_mcp.research import search_topics
+from yt_mcp.templates import Templates
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
@@ -651,6 +653,35 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         return Approvals(store).prepare("branding_write", idempotency_key, {
             **channel_binding(selected), **localization_change(profile, translations, channel=True),
         })
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_save_template(name: str, footer: str, tags: list[str],
+                         channel: str | None = None) -> dict:
+        """Save a new local template version; identical latest content reuses the version."""
+        return Templates(store).save(channels.resolve(channel)["id"], name, footer, tags)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_list_templates(channel: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+        """List versioned local metadata templates for a selected channel."""
+        return Templates(store).list(channels.resolve(channel)["id"], limit, offset)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_apply_template(name: str, version: int, title: str, description: str,
+                          tags: list[str], channel: str | None = None) -> dict:
+        """Preview a specific template version without changing the video."""
+        return Templates(store).apply(channels.resolve(channel)["id"], name, version,
+                                      title, description, tags)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_view_thumbnail(asset_id: str) -> Image:
+        """Return validated image content for a vision-capable local MCP host to assess."""
+        _, data = checked_asset(assets, asset_id, MAX_THUMB)
+        info = thumbnail_info(data)
+        return Image(data=data, format="jpeg" if info["mime"] == "image/jpeg" else "png")
 
     return mcp
 
