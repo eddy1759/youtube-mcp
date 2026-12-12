@@ -32,5 +32,7 @@ def test_real_ffmpeg_short(tmp_path):
                     "-pix_fmt", "yuv420p", str(source)], check=True, timeout=30)
     result = render(source, tmp_path / "short.mp4", probe(source),
                     {"start": 0, "end": 1, "framing": "crop",
-                     "focus_x": 0.5, "focus_y": 0.5}, threading.Event(), None)
+                     "focus_x": 0.5, "focus_y": 0.5}, threading.Event(),
+                    (b"1\n00:00:00,000 --> 00:00:00,800\nCaption\n", ".srt"))
     assert (result["width"], result["height"]) == (1080, 1920)
+    assert result["subtitle_cues"] == 1

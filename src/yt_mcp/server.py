@@ -701,14 +701,15 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_research_niches(queries: list[str], channel: str | None = None,
                            max_results: int = 15, region: str | None = None,
                            language: str | None = None,
-                           published_after: datetime | None = None) -> dict:
+                           published_after: datetime | None = None,
+                           orders: list[str] | None = None) -> dict:
         """Gather comparative public evidence; host AI identifies editorial gaps and ideas."""
         selected = channels.resolve(channel)
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             return niche_evidence(api, access_token(store, selected), queries,
                                   max_results=max_results, region=region, language=language,
-                                  published_after=published_after)
+                                  published_after=published_after, orders=orders)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
                            "idempotentHint": True, "openWorldHint": True})

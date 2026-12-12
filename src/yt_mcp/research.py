@@ -73,16 +73,26 @@ def search_topics(api: YouTubeData, token: str, query: str, max_results: int,
 
 def niche_evidence(api, token, queries: list[str], *, max_results: int = 15,
                    region: str | None = None, language: str | None = None,
-                   published_after: datetime | None = None) -> dict:
+                   published_after: datetime | None = None,
+                   orders: list[str] | None = None) -> dict:
     if not 1 <= len(queries) <= 5 or not 1 <= max_results <= 25:
         raise ValueError("Use 1–5 queries and at most 25 results each")
     if len({q.strip().casefold() for q in queries}) != len(queries):
         raise ValueError("Duplicate research queries")
+    orders = ["viewCount", "date"] if orders is None else orders
+    if not 1 <= len(orders) <= 3 or len(set(orders)) != len(orders) or set(orders) - ORDERS:
+        raise ValueError("Choose distinct supported search orders")
+    if any(not 1 <= len(q.strip()) <= 200 for q in queries):
+        raise ValueError("Invalid research query")
+    filters(region, language)
+    time_filter(published_after)
     samples = []
     for query in queries:
-        samples.append(search_topics(api, token, query, max_results, published_after,
-                                     order="viewCount", region=region, language=language))
+        for order in orders:
+            samples.append(search_topics(api, token, query, max_results, published_after,
+                                         order=order, region=region, language=language))
     return {"samples": samples, "source": "YouTube Data API",
+            "sampling_orders": orders, "search_calls": len(samples),
             "limitations": LIMITATIONS,
             "host_task": "Identify recurring editorial themes and underserved questions qualitatively; "
                          "separate hypotheses from observed evidence. Do not invent search volume or RPM."}

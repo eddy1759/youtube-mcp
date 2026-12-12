@@ -50,3 +50,36 @@ def test_direct_banner_upload(tmp_path):
              "sha256": asset["sha256"]}, threading.Event())
     assert result["status"] == "completed"
     assert quota.snapshot()["buckets"]["general"]["reserved"] == 50
+
+
+def test_watermark_upload_and_unset(tmp_path):
+    store = Store(tmp_path / "state.sqlite3")
+    store.initialize()
+    assets = Assets(store, tmp_path / "workspace")
+    path = tmp_path / "watermark.png"
+    path.write_bytes(image_bytes((150, 150)))
+    asset = assets.register(path)
+    timing = watermark_timing("offsetFromStart", 1000, None)
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.path)
+        assert request.url.params["channelId"] == "UC1"
+        if request.url.path.endswith("/set"):
+            assert request.url.params["uploadType"] == "multipart"
+            assert request.headers["Content-Type"].startswith("multipart/related")
+            assert b'"offsetMs": "1000"' in request.content
+            assert path.read_bytes() in request.content
+        return httpx.Response(204)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        quota = QuotaManager(store, "p")
+        api = YouTubeData(quota, client)
+        execute = execute_branding_asset(assets)
+        execute(api, "t", {"youtube_id": "UC1"}, {"action": "watermark_set",
+                "asset_id": asset["id"], "sha256": asset["sha256"],
+                "timing": timing}, threading.Event())
+        execute(api, "t", {"youtube_id": "UC1"}, {"action": "watermark_unset"},
+                threading.Event())
+    assert calls == ["/upload/youtube/v3/watermarks/set", "/youtube/v3/watermarks/unset"]
+    assert quota.snapshot()["buckets"]["general"]["reserved"] == 100

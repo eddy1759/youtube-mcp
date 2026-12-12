@@ -35,3 +35,12 @@ def test_research_filters_and_bounds():
 
 def test_competitor_private_video_not_returned():
     assert competitor_videos(API(), "t", "UC" + "a" * 22)["videos"] == []
+
+
+def test_niche_samples_recent_and_high_view_results():
+    api = API()
+    result = niche_evidence(api, "t", ["history", "archaeology"], max_results=5)
+    assert result["search_calls"] == 4
+    assert [s["filters"]["order"] for s in result["samples"]] == [
+        "viewCount", "date", "viewCount", "date",
+    ]
