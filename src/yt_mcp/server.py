@@ -3,19 +3,22 @@ import argparse
 import logging
 import sys
 from collections.abc import Sequence
+from datetime import date, datetime
 
 import httpx
 from fastmcp import FastMCP
 
 from yt_mcp import __version__
+from yt_mcp.analytics import report
 from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
-from yt_mcp.auth import access_token
+from yt_mcp.auth import ANALYTICS_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.quota import QuotaManager
+from yt_mcp.research import search_topics
 from yt_mcp.youtube import YouTubeData
 
 
@@ -144,6 +147,35 @@ def create_server(settings: Settings | None = None) -> FastMCP:
                                            "selfDeclaredMadeForKids": made_for_kids,
                                            "containsSyntheticMedia": contains_synthetic_media}}}
         return Approvals(store).prepare("private_upload", idempotency_key, payload)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_analytics(preset: str, start_date: date, end_date: date,
+                     channel: str | None = None, video_id: str | None = None,
+                     max_results: int = 50, start_index: int = 1) -> dict:
+        """Fetch official channel analytics; presets include daily, retention and search terms."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, ANALYTICS_SCOPE)
+        with httpx.Client() as client:
+            result = report(client, token, start_date, end_date, preset,
+                            video_id, max_results, start_index)
+        return {"channel": selected["alias"], **result}
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": True}
+    )
+    def yt_research_topic(query: str, channel: str | None = None, max_results: int = 25,
+                          published_after: datetime | None = None,
+                          page_token: str | None = None) -> dict:
+        """Retrieve public search evidence for the host AI to research; no estimated RPM."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return search_topics(api, token, query, max_results, published_after, page_token)
 
     return mcp
 
