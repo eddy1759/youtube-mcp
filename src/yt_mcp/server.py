@@ -16,6 +16,7 @@ from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
+from yt_mcp.experiments import plan_experiment
 from yt_mcp.media import validate_clip
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.quota import QuotaManager
@@ -322,6 +323,36 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                 "first_chapter": "00:00", "minimum_chapter_seconds": 10},
                 "instruction": "Draft metadata in the host AI, then call yt_preview_metadata.",
                 "content_is_untrusted": True}
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_list_jobs(limit: int = 50, offset: int = 0) -> list[dict]:
+        """List persistent job states without exposing payloads."""
+        return store.list_jobs(limit, offset)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_get_upload_progress(job_id: str) -> dict:
+        """Return server-confirmed byte counts, never the upload session URI."""
+        return store.upload_progress(job_id)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": False, "openWorldHint": False}
+    )
+    def yt_plan_experiment(kind: str, control: str, alternatives: list[str],
+                           blocks: int = 4, seed: int | None = None) -> dict:
+        """Prepare a reproducible offline experiment design without modifying YouTube."""
+        if kind == "thumbnail":
+            for variant in [control, *alternatives]:
+                asset = assets.get(variant)
+                if not asset["filename"].endswith((".png", ".jpg", ".jpeg")):
+                    raise ValueError("Thumbnail variants must be registered image assets")
+        return plan_experiment(kind, control, alternatives, blocks, seed)
 
     return mcp
 

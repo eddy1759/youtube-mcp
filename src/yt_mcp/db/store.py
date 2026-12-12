@@ -216,3 +216,28 @@ class Store:
             raise ValueError("JOB_NOT_FOUND")
         return {"status": row["status"],
                 "result": json.loads(row["result_json"]) if row["result_json"] else None}
+
+
+    def list_jobs(self, limit: int = 50, offset: int = 0) -> list[dict]:
+        if not 1 <= limit <= 100 or offset < 0:
+            raise ValueError("Invalid pagination")
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT id,kind,status,attempts,error_code,created_at,updated_at"
+                " FROM jobs ORDER BY created_at DESC,id LIMIT ? OFFSET ?", (limit, offset)
+            )
+            return [dict(row) for row in rows]
+
+    def upload_progress(self, job_id: str) -> dict:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT j.id,j.status,j.error_code,j.payload_json,u.confirmed_bytes,u.video_id"
+                " FROM jobs j LEFT JOIN upload_checkpoints u ON u.job_id=j.id"
+                " WHERE j.id=? AND j.kind='private_upload'", (job_id,)
+            ).fetchone()
+            if row is None:
+                raise ValueError("UPLOAD_NOT_FOUND")
+            return {"job_id": row["id"], "status": row["status"],
+                    "error_code": row["error_code"], "confirmed_bytes": row["confirmed_bytes"] or 0,
+                    "total_bytes": json.loads(row["payload_json"])["size_bytes"],
+                    "video_id": row["video_id"]}
