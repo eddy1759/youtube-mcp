@@ -1,0 +1,98 @@
+"""User-operated authentication commands; never exposed as MCP tools."""
+import argparse
+import json
+from getpass import getpass
+from pathlib import Path
+
+from yt_mcp.approvals import Approvals
+from yt_mcp.assets import Assets
+from yt_mcp.auth import connect_channel, os_keyring
+from yt_mcp.channels import Channels
+from yt_mcp.config import Settings
+from yt_mcp.db.store import Store
+from yt_mcp.downloads import import_url
+from yt_mcp.transcription import KEY_SERVICE
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="YouTube MCP administration")
+    groups = parser.add_subparsers(dest="group", required=True)
+    auth = groups.add_parser("auth")
+    actions = auth.add_subparsers(dest="action", required=True)
+    for action in ("add", "reconnect"):
+        add = actions.add_parser(action)
+        add.add_argument("--alias", required=True)
+        add.add_argument("--client-secrets", type=Path, required=True)
+        add.add_argument("--upload", action="store_true")
+        add.add_argument("--analytics", action="store_true")
+        add.add_argument("--manage", action="store_true")
+        add.add_argument("--monetary", action="store_true")
+    actions.add_parser("list")
+    default = actions.add_parser("default")
+    default.add_argument("alias")
+    assets = groups.add_parser("assets")
+    asset_actions = assets.add_subparsers(dest="action", required=True)
+    register = asset_actions.add_parser("add")
+    register.add_argument("path", type=Path)
+    asset_actions.add_parser("list")
+    download = asset_actions.add_parser("import-url")
+    download.add_argument("url")
+    download.add_argument("--extension", required=True)
+    approvals = groups.add_parser("approvals")
+    approval_actions = approvals.add_subparsers(dest="action", required=True)
+    for action in ("inspect", "approve"):
+        command = approval_actions.add_parser(action)
+        command.add_argument("approval_id")
+    transcription = groups.add_parser("transcription")
+    trans_actions = transcription.add_subparsers(dest="action", required=True)
+    trans_actions.add_parser("set-key")
+    trans_actions.add_parser("cleanup-list")
+    args = parser.parse_args()
+    settings = Settings.from_env()
+    settings.prepare()
+    store = Store(settings.database_path)
+    store.initialize()
+    registry = Channels(store)
+    if args.group == "transcription":
+        if args.action == "set-key":
+            key = getpass("Gemini API key: ").strip()
+            if not key:
+                parser.error("API key is required")
+            os_keyring().set_password(KEY_SERVICE, "api-key", key)
+            result = {"status": "configured"}
+        else:
+            with store.connection() as conn:
+                result = [dict(row) for row in conn.execute("SELECT * FROM transcription_cleanup")]
+    elif args.group == "approvals":
+        manager = Approvals(store)
+        result = manager.inspect(args.approval_id)
+        if args.action == "approve" and result["status"] == "pending":
+            print(json.dumps(result, indent=2))
+            if input("Type APPROVE to authorize exactly this operation: ") != "APPROVE":
+                parser.exit(1, "Not approved\n")
+            result = {"job_id": manager.approve(args.approval_id)}
+    elif args.group == "assets":
+        library = Assets(store, settings.workspace)
+        if args.action == "add":
+            result = library.register(args.path)
+        elif args.action == "import-url":
+            if input("Type IMPORT to confirm you have rights to this media: ") != "IMPORT":
+                parser.exit(1, "Not imported\n")
+            result = import_url(library, args.url, args.extension)
+        else:
+            result = library.list()
+    elif args.action in ("add", "reconnect"):
+        result = connect_channel(store, args.alias, args.client_secrets,
+                                 upload=args.upload, analytics=args.analytics, manage=args.manage,
+                                 monetary=args.monetary,
+                                 reconnect=args.action == "reconnect")
+    elif args.action == "default":
+        registry.set_default(args.alias)
+        result = registry.resolve(args.alias)
+    else:
+        result = registry.list()
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

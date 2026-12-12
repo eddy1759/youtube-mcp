@@ -1,0 +1,43 @@
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from yt_mcp.db.store import IdempotencyConflict, Store
+
+
+@pytest.fixture
+def store(tmp_path):
+    instance = Store(tmp_path / "state.sqlite3")
+    instance.initialize()
+    instance.initialize()
+    return instance
+
+
+def test_idempotency(store):
+    first = store.enqueue("upload", "key", {"asset": "a"})
+    assert store.enqueue("upload", "key", {"asset": "a"}) == first
+    with pytest.raises(IdempotencyConflict):
+        store.enqueue("upload", "key", {"asset": "b"})
+
+
+def test_atomic_claim(store):
+    job = store.enqueue("upload", "key", {})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        claims = list(pool.map(lambda i: store.claim(str(i), ("upload",)), range(8)))
+    winners = [claim for claim in claims if claim is not None]
+    assert len(winners) == 1
+    assert winners[0].id == job
+    assert store.finish(winners[0], result={"ok": True})
+    assert store.get(job)["status"] == "completed"
+
+
+def test_expired_job_requires_reconciliation(store):
+    job = store.enqueue("upload", "key", {})
+    claim = store.claim("worker", ("upload",))
+    assert claim is not None
+    with store.transaction() as conn:
+        conn.execute("UPDATE jobs SET lease_until=0 WHERE id=?", (job,))
+    assert store.recover_expired() == 1
+    assert store.get(job)["status"] == "reconciliation_required"
+    assert not store.finish(claim, result={"ok": True})
+    assert store.claim("other", ("upload",)) is None
