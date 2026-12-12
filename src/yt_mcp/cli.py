@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
 from yt_mcp.auth import connect_channel
 from yt_mcp.channels import Channels
@@ -26,13 +27,26 @@ def main() -> None:
     register = asset_actions.add_parser("add")
     register.add_argument("path", type=Path)
     asset_actions.add_parser("list")
+    approvals = groups.add_parser("approvals")
+    approval_actions = approvals.add_subparsers(dest="action", required=True)
+    for action in ("inspect", "approve"):
+        command = approval_actions.add_parser(action)
+        command.add_argument("approval_id")
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
     registry = Channels(store)
-    if args.group == "assets":
+    if args.group == "approvals":
+        manager = Approvals(store)
+        result = manager.inspect(args.approval_id)
+        if args.action == "approve" and result["status"] == "pending":
+            print(json.dumps(result, indent=2))
+            if input("Type APPROVE to authorize exactly this operation: ") != "APPROVE":
+                parser.exit(1, "Not approved\n")
+            result = {"job_id": manager.approve(args.approval_id)}
+    elif args.group == "assets":
         library = Assets(store, settings.workspace)
         result = library.register(args.path) if args.action == "add" else library.list()
     elif args.action == "add":

@@ -13,6 +13,7 @@ from yt_mcp.auth import access_token
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
+from yt_mcp.metadata import preview_metadata
 from yt_mcp.quota import QuotaManager
 from yt_mcp.youtube import YouTubeData
 
@@ -107,6 +108,15 @@ def create_server(settings: Settings | None = None) -> FastMCP:
     def yt_list_assets(limit: int = 50, offset: int = 0) -> list[dict]:
         """List owner-registered local media assets without exposing absolute paths."""
         return assets.list(limit, offset)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_preview_metadata(title: str, description: str, tags: list[str],
+                            duration_seconds: float | None = None) -> dict:
+        """Validate AI-authored metadata without sending it to YouTube."""
+        return preview_metadata(title, description, tags, duration_seconds)
 
     return mcp
 
