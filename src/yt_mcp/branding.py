@@ -70,6 +70,10 @@ def execute_branding(api, token, channel, p, lost):
         trailer = p["after"].get("unsubscribedTrailer")
         if trailer and trailer != current.get("unsubscribedTrailer"):
             api.owned_video(token, channel, trailer)
+    elif part == "status":
+        current = {k: profile["status"][k] for k in ("selfDeclaredMadeForKids",)
+                   if k in profile.get("status", {})}
+        after = p["after"]
     elif part == "localizations":
         current = profile.get("localizations", {})
         after = p["after"]

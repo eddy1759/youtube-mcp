@@ -10,6 +10,7 @@ from collections.abc import Callable
 from yt_mcp.assets import Assets
 from yt_mcp.auth import ANALYTICS_SCOPE
 from yt_mcp.branding import execute_branding
+from yt_mcp.branding_assets import execute_branding_asset
 from yt_mcp.community import execute_comment, execute_playlist
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
@@ -109,6 +110,7 @@ def main() -> None:
                             "reporting_write": approved_handler(store, execute_reporting,
                                                                 scope=ANALYTICS_SCOPE),
                             "branding_write": approved_handler(store, execute_branding),
+                            "branding_asset_write": approved_handler(store, execute_branding_asset(assets)),
                             "short": short_handler(assets),
                             "short_batch_manifest": diagnostics})
     stop = threading.Event()

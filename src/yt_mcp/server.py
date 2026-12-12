@@ -15,6 +15,7 @@ from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
 from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, MONETARY_SCOPE, access_token
 from yt_mcp.branding import branding_change, get_profile, localization_change
+from yt_mcp.branding_assets import LIMITS, compose_branding, image_info, watermark_timing
 from yt_mcp.channels import Channels
 from yt_mcp.community import (
     owned_comment,
@@ -780,6 +781,59 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         jobs = [store.enqueue("short", f"{manifest}:{i}", p) for i, p in enumerate(payloads)]
         return {"batch_id": manifest, "job_ids": jobs,
                 "note": "Each clip is independently rendered; inspect each job for its result."}
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": False})
+    def yt_compose_branding(asset_id: str, kind: str) -> dict:
+        """Prepare a channel banner, transparent watermark or Studio-ready profile image."""
+        return compose_branding(assets, asset_id, kind)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_validate_branding(asset_id: str, kind: str) -> dict:
+        """Validate a registered banner, watermark or profile image."""
+        if kind not in LIMITS:
+            raise ValueError("Unsupported branding type")
+        _, data = checked_asset(assets, asset_id, LIMITS[kind])
+        return image_info(data, kind)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_branding_asset(action: str, idempotency_key: str,
+                                   channel: str | None = None, asset_id: str | None = None,
+                                   timing_mode: str = "offsetFromStart", offset_ms: int = 0,
+                                   duration_ms: int | None = None) -> dict:
+        """Prepare a banner upload, watermark upload or watermark removal for CLI approval."""
+        if action not in ("banner_set", "watermark_set", "watermark_unset"):
+            raise ValueError("Unsupported API operation; profile picture is Studio-only")
+        selected = channels.resolve(channel)
+        p = {**channel_binding(selected), "action": action}
+        if action != "watermark_unset":
+            if not asset_id:
+                raise ValueError("Asset ID required")
+            kind = "banner" if action == "banner_set" else "watermark"
+            asset, data = checked_asset(assets, asset_id, LIMITS[kind])
+            p.update({"asset_id": asset["id"], "sha256": asset["sha256"],
+                      "validation": image_info(data, kind)})
+        if action == "watermark_set":
+            p["timing"] = watermark_timing(timing_mode, offset_ms, duration_ms)
+        return Approvals(store).prepare("branding_asset_write", idempotency_key, p)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_channel_audience(made_for_kids: bool, idempotency_key: str,
+                                     channel: str | None = None) -> dict:
+        """Prepare channel-level audience declaration for explicit owner approval."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            profile = get_profile(api, access_token(store, selected, MANAGE_SCOPE), selected)
+        before = {k: profile["status"][k] for k in ("selfDeclaredMadeForKids",)
+                  if k in profile.get("status", {})}
+        return Approvals(store).prepare("branding_write", idempotency_key, {
+            **channel_binding(selected), "part": "status", "before": before,
+            "after": {"selfDeclaredMadeForKids": made_for_kids},
+        })
 
     return mcp
 
