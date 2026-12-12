@@ -27,6 +27,7 @@ from yt_mcp.community import (
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
+from yt_mcp.growth import derived_growth, growth_context
 from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
@@ -888,6 +889,30 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         payload = narration_payload(text, rights_confirmed)
         job = store.enqueue("narration", idempotency_key, payload)
         return {"job_id": job, "status": store.get(job)["status"]}
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_growth_context(start_date: date, end_date: date, channel: str | None = None,
+                          video_id: str | None = None) -> dict:
+        """Gather owned-video or channel performance evidence, prior period and retention context."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return growth_context(api, access_token(store, selected),
+                                  access_token(store, selected, ANALYTICS_SCOPE),
+                                  selected, start_date, end_date, video_id)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_compare_growth_cohort(video_ids: list[str], format_label: str,
+                                 timezone: str = "UTC", channel: str | None = None) -> dict:
+        """Policy-gated age-matched owned-video comparisons and historical publish-time evidence."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return derived_growth(api, access_token(store, selected),
+                                  access_token(store, selected, ANALYTICS_SCOPE),
+                                  selected, video_ids, format_label, timezone)
 
     return mcp
 
