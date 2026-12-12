@@ -10,6 +10,7 @@ from yt_mcp.auth import connect_channel, os_keyring
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
+from yt_mcp.downloads import import_url
 from yt_mcp.transcription import KEY_SERVICE
 
 
@@ -33,6 +34,9 @@ def main() -> None:
     register = asset_actions.add_parser("add")
     register.add_argument("path", type=Path)
     asset_actions.add_parser("list")
+    download = asset_actions.add_parser("import-url")
+    download.add_argument("url")
+    download.add_argument("--extension", required=True)
     approvals = groups.add_parser("approvals")
     approval_actions = approvals.add_subparsers(dest="action", required=True)
     for action in ("inspect", "approve"):
@@ -68,7 +72,14 @@ def main() -> None:
             result = {"job_id": manager.approve(args.approval_id)}
     elif args.group == "assets":
         library = Assets(store, settings.workspace)
-        result = library.register(args.path) if args.action == "add" else library.list()
+        if args.action == "add":
+            result = library.register(args.path)
+        elif args.action == "import-url":
+            if input("Type IMPORT to confirm you have rights to this media: ") != "IMPORT":
+                parser.exit(1, "Not imported\n")
+            result = import_url(library, args.url, args.extension)
+        else:
+            result = library.list()
     elif args.action in ("add", "reconnect"):
         result = connect_channel(store, args.alias, args.client_secrets,
                                  upload=args.upload, analytics=args.analytics, manage=args.manage,
