@@ -29,9 +29,11 @@ def test_resume_from_confirmed_provider_offset(tmp_path):
 def test_expired_session_never_restarts(tmp_path):
     path = tmp_path / "test.mp4"
     path.write_bytes(b"abc")
-    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))) as client:
-        with pytest.raises(ReconciliationRequired, match="EXPIRED"):
-            transfer(client, "token", URI, path, 3, lambda n: None, lambda: False)
+    with (
+        httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))) as client,
+        pytest.raises(ReconciliationRequired, match="EXPIRED"),
+    ):
+        transfer(client, "token", URI, path, 3, lambda n: None, lambda: False)
 
 
 def test_session_host_validation():

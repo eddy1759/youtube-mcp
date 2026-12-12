@@ -16,5 +16,8 @@ def test_missing_data_is_not_zero():
         result = report(client, "token", date(2025, 1, 1), date(2025, 1, 2), "search_terms")
         assert result["status"] == "NOT_COLLECTED"
         assert result["rows"] == []
-        with pytest.raises(ValueError, match="Retention"):
-            report(client, "token", date(2025, 1, 1), date(2025, 1, 2), "retention")
+    with (
+        httpx.Client(transport=httpx.MockTransport(handle)) as client,
+        pytest.raises(ValueError, match="Retention"),
+    ):
+        report(client, "token", date(2025, 1, 1), date(2025, 1, 2), "retention")

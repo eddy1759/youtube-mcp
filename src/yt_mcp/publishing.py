@@ -1,9 +1,11 @@
 """Worker-owned private upload handler and persistent checkpoints."""
+import logging
 import mimetypes
 import time
 from datetime import UTC, datetime
 
 import httpx
+from filelock import FileLock, Timeout
 
 from yt_mcp.assets import Assets
 from yt_mcp.auth import UPLOAD_SCOPE, access_token, os_keyring
@@ -19,6 +21,7 @@ from yt_mcp.upload import (
 )
 
 SESSION_SERVICE = "youtube-mcp.upload-session"
+logger = logging.getLogger(__name__)
 
 
 class DeferredJob(RuntimeError):
@@ -30,6 +33,18 @@ class DeferredJob(RuntimeError):
 
 def upload_handler(store: Store, assets: Assets):
     def execute(claim: Claim, lost) -> dict:
+        # OS lock protects against overlapping provider requests from a stale worker.
+        locks = store.path.parent / "locks"
+        locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            with FileLock(str(locks / f"upload-{claim.id}.lock"), timeout=0):
+                if lost.is_set():
+                    raise DeferredJob("LEASE_LOST", time.time() + 60)
+                return execute_locked(claim, lost)
+        except Timeout:
+            raise DeferredJob("UPLOAD_LOCKED", time.time() + 60) from None
+
+    def execute_locked(claim: Claim, lost) -> dict:
         payload = claim.payload
         selected = Channels(store).resolve(payload["channel_alias"])
         if selected["id"] != payload["channel_id"] or selected["youtube_id"] != payload["youtube_id"]:
@@ -106,7 +121,7 @@ def upload_handler(store: Store, assets: Assets):
         try:
             backend.delete_password(SESSION_SERVICE, claim.id)
         except Exception:  # noqa: BLE001 - no credential contents in logs
-            pass
+            logger.warning("Upload session cleanup failed for job %s", claim.id)
         return {"video_id": video_id, "privacy": "private"}
 
     return execute

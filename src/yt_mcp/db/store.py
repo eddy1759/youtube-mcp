@@ -160,7 +160,10 @@ class Store:
         with self.transaction() as conn:
             now = time.time()
             cursor = conn.execute(
-                "UPDATE jobs SET status='reconciliation_required',owner=NULL,"
+                "UPDATE jobs SET status=CASE WHEN kind='private_upload' AND EXISTS "
+                "(SELECT 1 FROM upload_checkpoints u WHERE u.job_id=jobs.id "
+                "AND u.state IN ('active','complete')) THEN 'pending' "
+                "ELSE 'reconciliation_required' END,owner=NULL,"
                 "lease_until=NULL,fence=fence+1,updated_at=?"
                 " WHERE status='running' AND lease_until<=?",
                 (now, now),
