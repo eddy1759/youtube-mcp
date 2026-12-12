@@ -26,7 +26,10 @@ Development preview. A checked item means source implementation exists; it does 
 - [x] Channel profile, supported branding fields and translations.
 - [x] Official Analytics API presets, authorized monetary daily report and public search evidence.
 - [x] Reporting API types/jobs/reports, approved job lifecycle and bounded CSV rows.
-- [ ] Complete channel branding (banner/watermark), playlist name resolution, complete comment coverage.
+- [x] Banner/watermark composition, validation, approved upload and watermark removal; channel audience declaration.
+- [x] Comparative niche search, competitor discovery/public uploads, regional popularity charts and filtered evidence for host-led content ideas.
+- [ ] Playlist name resolution and complete comment coverage.
+- [ ] Studio-only channel title, handle and profile-picture edits remain manual.
 - [ ] Complete custom metric/dimension registry, report exports and scheduled synchronization.
 - [ ] Live provider validation and API data retention/deletion requirements.
 - [ ] Derived metric approval and validated growth scores.
@@ -37,8 +40,10 @@ Development preview. A checked item means source implementation exists; it does 
 - [x] Optional Gemini transcription, word timing/SRT and transcript context.
 - [x] Thumbnail crop/pad, validation, MCP image content and approved upload.
 - [x] Caption validation, insert, replace, delete and authorized download.
-- [ ] Real FFmpeg/Gemini tests, long-audio splitting, cleanup retries and offline Whisper.
-- [ ] Text/branding composition, image generation via host, automatic subject reframing and subtitle burn-in.
+- [x] Transcript-led Shorts segment selection, atomic batches, crop/pad and optional sampled face-guided framing, timed subtitle burn-in and output validation.
+- [x] Real FFmpeg render and optional OpenCV fallback tests added to CI; verify actual CI results before release.
+- [ ] Live Gemini tests, long-audio splitting, cleanup retries and offline Whisper.
+- [ ] Advanced thumbnail text/branding composition, image generation via host and continuous subject tracking.
 - [ ] Full faceless-video production workflow.
 
 ## Phase 4 — experiments and reliability

@@ -98,6 +98,27 @@ The importer pins public DNS addresses, validates redirects and enforces time an
 
 Post-upload actions are presently separate approval jobs; do not assume a single atomic upload-plus-thumbnail/caption/playlist transaction. Complete them while the video remains private, then separately approve visibility.
 
+## Topic and niche research
+
+Use yt_research_niches for up to five distinct queries, comparing recent and high-view samples, with optional geography, language and publication windows. Use yt_research_topic for individual queries, yt_research_channels and yt_competitor_videos for public channel evidence, and yt_popular_videos for the official regional/category chart. The host AI develops editorial hypotheses and content ideas from the evidence. API search samples do not establish actual search demand, competition size or competitor RPM. Derived analytics require YouTube's applicable approval; there is no unrestricted growth scoring.
+
+## Shorts workflow
+
+1. Register the source video and timestamped SRT/VTT or generate a transcript using the optional transcription module.
+2. Call yt_shorts_context for actual media duration and transcript pages. Ask the host to select self-contained segments using exact timestamps.
+3. Call yt_render_shorts_batch with up to ten segments (start/end in seconds; optional focus_x/focus_y in [0,1]), a unique idempotency key and optional caption_asset_id. Choose crop, pad or auto framing. Each child has its own job ID.
+4. Use yt_get_job_result to retrieve each registered rendered asset. Review the clip, especially framing and subtitle placement. Prepare a private upload and approve it separately.
+
+Install optional face-guided framing with uv sync --extra shorts-auto. It samples faces locally, uses a fixed crop per clip and reports center fallback when no face is detected or OpenCV is missing. It is not continuous multi-subject tracking. FFmpeg needs libass for subtitle burn-in. No external AI API is required for selection or rendering; the host selects moments using transcript context.
+
+## Channel branding
+
+Use yt_compose_branding and yt_validate_branding for banners, watermarks and Studio-ready profile pictures. The banner target is 2560x1440 (16:9, 6 MiB maximum); watermark is square (150–1920 pixels, 1 MiB maximum). Use yt_prepare_branding_asset for banner_set, watermark_set or watermark_unset. The worker validates the exact registered asset and channel after owner approval. Use yt_prepare_branding for supported description, country, language, keywords and trailer settings; yt_prepare_localizations for translated metadata; and yt_prepare_channel_audience for the channel audience declaration.
+
+The current banner API sets the banner directly. Channel name, handle and profile-picture updates are Studio operations, not supported public Data API writes. A profile-picture asset can be prepared locally but must be applied manually.
+
+See [research, Shorts and branding guide](docs/RESEARCH_SHORTS_BRANDING.md) for examples and limitations.
+
 ## Known gaps
 
-A unified publishing saga, complete job cancellation/retry, channel banners and watermarks, advanced thumbnail design and automatic Shorts reframing, local Whisper, full credential revocation and API data retention, arbitrary analytics queries, custom derived metrics/live experiments, persistent recurring workflows, dependency lockfile, full performance/security tests, and real remote client interoperability are unfinished. The HTTP endpoint remains opt-in and read-only. No general-purpose LLM API is needed.
+A unified publishing saga, complete job cancellation/retry, advanced thumbnail design and continuous multi-subject tracking, local Whisper, full credential revocation and API data retention, arbitrary analytics queries, custom derived metrics/live experiments, persistent recurring workflows, dependency lockfile, full performance/security tests, and real remote client interoperability are unfinished. The HTTP endpoint remains opt-in and read-only. No general-purpose LLM API is needed.
