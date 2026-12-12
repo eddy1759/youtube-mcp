@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-from yt_mcp.auth import MANAGE_SCOPE, access_token
+from yt_mcp.auth import MANAGE_SCOPE, SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Claim, Store
 from yt_mcp.publishing import DeferredJob
@@ -71,7 +71,7 @@ def write_request(api, token, endpoint, method, url, params, *,
     raise YouTubeAPIError(f"WRITE_HTTP_{response.status_code}")
 
 
-def approved_handler(store: Store, operation):
+def approved_handler(store: Store, operation, *, scope: str = MANAGE_SCOPE):
     """Require the exact approved payload and verify the active Google channel."""
     def execute(claim: Claim, lost) -> dict:
         p = claim.payload
@@ -87,11 +87,11 @@ def approved_handler(store: Store, operation):
         channel = Channels(store).resolve(p["channel_alias"])
         if channel["id"] != p["channel_id"] or channel["youtube_id"] != p["youtube_id"]:
             raise ValueError("CHANNEL_CHANGED")
-        token = access_token(store, channel, MANAGE_SCOPE)
+        token = access_token(store, channel, scope)
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
             try:
-                if api.discover_channel(token)["youtube_id"] != channel["youtube_id"]:
+                if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
                     raise ValueError("CHANNEL_CHANGED")
                 if lost.is_set():
                     raise ValueError("LEASE_LOST")

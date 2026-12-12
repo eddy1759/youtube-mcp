@@ -7,6 +7,7 @@ from yt_mcp.youtube import YouTubeAPIError
 
 BASE = "https://youtubeanalytics.googleapis.com/v2/reports"
 PRESETS = {
+    "revenue_daily": ("views,estimatedRevenue,estimatedAdRevenue,cpm,monetizedPlaybacks", "day", "day"),
     "overview": ("views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost", "", ""),
     "daily": ("views,estimatedMinutesWatched,subscribersGained,subscribersLost", "day", "day"),
     "top_videos": ("views,estimatedMinutesWatched,averageViewDuration", "video", "-views"),

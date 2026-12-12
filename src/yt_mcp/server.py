@@ -12,7 +12,7 @@ from yt_mcp import __version__
 from yt_mcp.analytics import report
 from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
-from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, access_token
+from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, MONETARY_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.community import (
     owned_comment,
@@ -38,6 +38,7 @@ from yt_mcp.media_writes import (
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
 from yt_mcp.quota import QuotaManager
+from yt_mcp.reporting import list_reporting, report_rows, request as reporting_request
 from yt_mcp.research import search_topics
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
@@ -184,7 +185,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                      max_results: int = 50, start_index: int = 1) -> dict:
         """Fetch official channel analytics; presets include daily, retention and search terms."""
         selected = channels.resolve(channel)
-        token = access_token(store, selected, ANALYTICS_SCOPE)
+        token = access_token(store, selected, MONETARY_SCOPE if preset == "revenue_daily" else ANALYTICS_SCOPE)
         with httpx.Client() as client:
             result = report(client, token, start_date, end_date, preset,
                             video_id, max_results, start_index)
@@ -556,6 +557,50 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             return download_caption(api, token, selected, assets, video_id, caption_id)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_list_reporting(kind: str, channel: str | None = None,
+                          job_id: str | None = None, page_token: str | None = None,
+                          page_size: int = 50, monetary: bool = False) -> dict:
+        """List bulk report types, jobs or generated reports for the selected channel."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MONETARY_SCOPE if monetary else ANALYTICS_SCOPE)
+        with httpx.Client() as client:
+            return list_reporting(client, token, kind, job_id, page_token, page_size)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_get_report_rows(job_id: str, report_id: str, channel: str | None = None,
+                           limit: int = 100, offset: int = 0, monetary: bool = False) -> dict:
+        """Read a bounded page of official bulk CSV report rows; no persistent data cache."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MONETARY_SCOPE if monetary else ANALYTICS_SCOPE)
+        with httpx.Client() as client:
+            return report_rows(client, token, job_id, report_id, limit, offset)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_reporting_job(action: str, idempotency_key: str,
+                                 channel: str | None = None, report_type_id: str | None = None,
+                                 name: str | None = None, job_id: str | None = None) -> dict:
+        """Prepare creation or deletion of a daily non-monetary reporting job for owner approval."""
+        from yt_mcp.community import identifier
+
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, ANALYTICS_SCOPE)
+        p = {**channel_binding(selected), "action": action}
+        if action == "create":
+            if not report_type_id or not name or not name.strip() or len(name) > 100:
+                raise ValueError("Report type and name required")
+            p.update({"report_type_id": identifier(report_type_id), "name": name})
+        elif action == "delete" and job_id:
+            with httpx.Client() as client:
+                job = reporting_request(client, token, "GET", f"/jobs/{identifier(job_id)}")
+            p.update({"job_id": job_id, "name": job["name"], "report_type_id": job["reportTypeId"]})
+        else:
+            raise ValueError("Invalid reporting operation")
+        return Approvals(store).prepare("reporting_write", idempotency_key, p)
 
     return mcp
 

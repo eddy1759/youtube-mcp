@@ -26,6 +26,7 @@ def main() -> None:
         add.add_argument("--upload", action="store_true")
         add.add_argument("--analytics", action="store_true")
         add.add_argument("--manage", action="store_true")
+        add.add_argument("--monetary", action="store_true")
     actions.add_parser("list")
     default = actions.add_parser("default")
     default.add_argument("alias")
@@ -83,6 +84,7 @@ def main() -> None:
     elif args.action in ("add", "reconnect"):
         result = connect_channel(store, args.alias, args.client_secrets,
                                  upload=args.upload, analytics=args.analytics, manage=args.manage,
+                                 monetary=args.monetary,
                                  reconnect=args.action == "reconnect")
     elif args.action == "default":
         registry.set_default(args.alias)

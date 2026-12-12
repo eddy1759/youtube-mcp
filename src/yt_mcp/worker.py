@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 
 from yt_mcp.assets import Assets
+from yt_mcp.auth import ANALYTICS_SCOPE
 from yt_mcp.community import execute_comment, execute_playlist
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
@@ -15,6 +16,7 @@ from yt_mcp.media import media_handler
 from yt_mcp.media_writes import execute_media_write
 from yt_mcp.mutations import approved_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
+from yt_mcp.reporting import execute_reporting
 from yt_mcp.transcription import transcription_handler
 from yt_mcp.upload import ReconciliationRequired
 from yt_mcp.video_writes import execute_video
@@ -101,7 +103,9 @@ def main() -> None:
                             "video_write": approved_handler(store, execute_video),
                             "playlist_write": approved_handler(store, execute_playlist),
                             "comment_write": approved_handler(store, execute_comment),
-                            "media_write": approved_handler(store, execute_media_write(assets))})
+                            "media_write": approved_handler(store, execute_media_write(assets)),
+                            "reporting_write": approved_handler(store, execute_reporting,
+                                                                scope=ANALYTICS_SCOPE)})
     stop = threading.Event()
 
     def request_stop(signum, frame):

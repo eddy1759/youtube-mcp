@@ -19,6 +19,7 @@ SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly"
 MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+MONETARY_SCOPE = "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"
 SERVICE = "youtube-mcp.google-oauth"
 
 
@@ -34,7 +35,7 @@ def os_keyring():
 
 
 def connect_channel(store: Store, alias: str, client_secrets: Path, *,
-                    upload: bool = False, analytics: bool = False, manage: bool = False,
+                    upload: bool = False, analytics: bool = False, manage: bool = False, monetary: bool = False,
                     reconnect: bool = False) -> dict:
     if not ALIAS.fullmatch(alias):
         raise ValueError("Invalid channel alias")
@@ -51,6 +52,8 @@ def connect_channel(store: Store, alias: str, client_secrets: Path, *,
         scopes.append(ANALYTICS_SCOPE)
     if manage:
         scopes.append(MANAGE_SCOPE)
+    if monetary:
+        scopes.append(MONETARY_SCOPE)
     backend = os_keyring()
     config = json.loads(client_secrets.read_text(encoding="utf-8"))
     installed = config.get("installed", {})
