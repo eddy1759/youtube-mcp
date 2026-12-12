@@ -18,6 +18,7 @@ from yt_mcp.media_writes import execute_media_write
 from yt_mcp.mutations import approved_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.reporting import execute_reporting
+from yt_mcp.shorts import short_handler
 from yt_mcp.transcription import transcription_handler
 from yt_mcp.upload import ReconciliationRequired
 from yt_mcp.video_writes import execute_video
@@ -107,7 +108,9 @@ def main() -> None:
                             "media_write": approved_handler(store, execute_media_write(assets)),
                             "reporting_write": approved_handler(store, execute_reporting,
                                                                 scope=ANALYTICS_SCOPE),
-                            "branding_write": approved_handler(store, execute_branding)})
+                            "branding_write": approved_handler(store, execute_branding),
+                            "short": short_handler(assets),
+                            "short_batch_manifest": diagnostics})
     stop = threading.Event()
 
     def request_stop(signum, frame):

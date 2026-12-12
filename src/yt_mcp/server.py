@@ -49,6 +49,7 @@ from yt_mcp.research import (
     search_channels,
     search_topics,
 )
+from yt_mcp.shorts import VIDEO_SUFFIXES, candidate_context, probe, validate_segment
 from yt_mcp.templates import Templates
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
@@ -741,6 +742,44 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             return popular_videos(api, access_token(store, selected), region,
                                   category_id, max_results, page_token)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_shorts_context(video_asset_id: str, transcript_asset_id: str,
+                          offset: int = 0, limit: int = 16000) -> dict:
+        """Return actual duration and timed transcript for host-led moment selection."""
+        return candidate_context(assets, video_asset_id, transcript_asset_id, offset, limit)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_render_shorts_batch(asset_id: str, segments: list[dict[str, float]],
+                                idempotency_key: str, framing: str = "crop",
+                                caption_asset_id: str | None = None) -> dict:
+        """Queue up to ten vertical clips with optional per-clip focal points and subtitles."""
+        if not 1 <= len(segments) <= 10 or not 1 <= len(idempotency_key) <= 100:
+            raise ValueError("Invalid batch size or idempotency key")
+        asset = assets.get(asset_id)
+        if not asset["filename"].endswith(VIDEO_SUFFIXES):
+            raise ValueError("Video asset required")
+        info = probe(assets.path(asset_id))
+        if caption_asset_id:
+            row, data = checked_asset(assets, caption_asset_id, MAX_CAPTION)
+            validate_caption(data, "." + row["filename"].rsplit(".", 1)[-1])
+        payloads = []
+        for segment in segments:
+            if set(segment) - {"start", "end", "focus_x", "focus_y"} or not {"start", "end"} <= set(segment):
+                raise ValueError("Each segment requires start and end; focal points are optional")
+            start, end = segment["start"], segment["end"]
+            x, y = segment.get("focus_x", 0.5), segment.get("focus_y", 0.5)
+            validate_segment(start, end, info["duration_seconds"], framing, x, y)
+            payloads.append({"asset_id": asset["id"], "start": start, "end": end,
+                             "focus_x": x, "focus_y": y, "framing": framing,
+                             "caption_asset_id": caption_asset_id})
+        # A manifest binds the entire batch to the same key before individual jobs are created.
+        manifest = store.enqueue("short_batch_manifest", idempotency_key, {"segments": payloads})
+        jobs = [store.enqueue("short", f"{manifest}:{i}", p) for i, p in enumerate(payloads)]
+        return {"batch_id": manifest, "job_ids": jobs,
+                "note": "Each clip is independently rendered; inspect each job for its result."}
 
     return mcp
 
