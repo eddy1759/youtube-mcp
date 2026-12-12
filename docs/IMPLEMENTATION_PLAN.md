@@ -6,6 +6,6 @@
 4. Policy-gated experiments, automation, recovery and performance/security tests.
 5. Authenticated Streamable HTTP, restricted remote tools, stable tunnel and client compatibility.
 
-Current scope: Phase 1 bootstrap. No external YouTube write tools or public HTTP endpoints are enabled.
+See IMPLEMENTATION_TRACKER.md for actual progress. Stdio remains the default. Private upload requires owner CLI approval. Experimental remote HTTP is read-only and must not be exposed until security tests pass.
 
-Long-running jobs must run independently of the MCP client. Google OAuth and future MCP OAuth are separate. Remote clients receive asset identifiers, not unrestricted local paths.
+Long-running jobs run independently of the MCP client. Google YouTube OAuth and MCP OAuth are separate. Remote clients must never receive unrestricted filesystem access. The host AI provides creative reasoning, not a mandatory backend LLM API.
