@@ -1,5 +1,6 @@
 """Deterministic checks for metadata authored by the connected AI."""
 import re
+from itertools import pairwise
 
 CHAPTER = re.compile(r"^\s*(\d{1,3}:\d{2}(?::\d{2})?)\s+\S")
 
@@ -29,7 +30,7 @@ def preview_metadata(title: str, description: str, tags: list[str],
     if stamps:
         if stamps[0] != 0 or len(stamps) < 3:
             errors.append("Chapters must start at 00:00 and have at least three entries")
-        if any(b - a < 10 for a, b in zip(stamps, stamps[1:], strict=False)):
+        if any(b - a < 10 for a, b in pairwise(stamps)):
             errors.append("Chapters must increase by at least 10 seconds")
         if duration_seconds is not None and duration_seconds - stamps[-1] < 10:
             errors.append("Last chapter must have at least 10 seconds remaining")

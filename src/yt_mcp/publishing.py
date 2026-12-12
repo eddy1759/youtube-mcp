@@ -1,6 +1,7 @@
 """Worker-owned private upload handler and persistent checkpoints."""
 import mimetypes
 import time
+from datetime import UTC, datetime
 
 import httpx
 
@@ -96,8 +97,6 @@ def upload_handler(store: Store, assets: Assets):
                                     checkpoint, lost.is_set)
                 checkpoint(asset["size_bytes"], "complete", video_id)
             except UploadQuota:
-                from datetime import UTC, datetime
-
                 day, reset = quota_window(datetime.now(UTC))
                 quota.block("uploads", pt_date=day)
                 raise DeferredJob("QUOTA_EXCEEDED", reset.timestamp()) from None

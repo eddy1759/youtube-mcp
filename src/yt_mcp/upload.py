@@ -1,6 +1,5 @@
 """Private-only resumable uploads. Never replay an ambiguous session initialization."""
 import re
-import time
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
