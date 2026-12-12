@@ -23,6 +23,7 @@ from yt_mcp.publish_workflow import workflow_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.reporting import execute_reporting
 from yt_mcp.shorts import short_handler
+from yt_mcp.storyboard import storyboard_handler
 from yt_mcp.transcription import transcription_handler
 from yt_mcp.upload import ReconciliationRequired
 from yt_mcp.video_writes import execute_video
@@ -107,6 +108,7 @@ def main() -> None:
                             "publish_workflow": workflow_handler(store, assets),
                             "production": production_handler(assets),
                             "narration": narration_handler(assets),
+                            "storyboard_production": storyboard_handler(assets),
                             "media": media_handler(assets),
                             "transcription": transcription_handler(store, assets),
                             "video_write": approved_handler(store, execute_video),

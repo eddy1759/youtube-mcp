@@ -56,6 +56,7 @@ from yt_mcp.research import (
     search_topics,
 )
 from yt_mcp.shorts import VIDEO_SUFFIXES, candidate_context, probe, validate_segment
+from yt_mcp.storyboard import prepare_storyboard
 from yt_mcp.templates import Templates
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
@@ -913,6 +914,20 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             return derived_growth(api, access_token(store, selected),
                                   access_token(store, selected, ANALYTICS_SCOPE),
                                   selected, video_ids, format_label, timezone)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_render_narrated_storyboard(title: str, scenes: list[dict], idempotency_key: str,
+                                      rights_confirmed: bool, aspect: str = "landscape",
+                                      music_asset_id: str | None = None,
+                                      music_volume: float = 0.12) -> dict:
+        """Render host-written narration and registered visuals in one local background job."""
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        payload = prepare_storyboard(assets, title, scenes, aspect, music_asset_id,
+                                     music_volume, rights_confirmed)
+        job = store.enqueue("storyboard_production", idempotency_key, payload)
+        return {"job_id": job, "status": store.get(job)["status"]}
 
     return mcp
 
