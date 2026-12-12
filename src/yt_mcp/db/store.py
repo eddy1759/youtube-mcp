@@ -1,0 +1,175 @@
+"""Short transactions; no network operations under a SQLite write lock."""
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from importlib.resources import files
+from pathlib import Path
+from typing import Iterator
+
+
+class IdempotencyConflict(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Claim:
+    id: str
+    kind: str
+    payload: dict
+    owner: str
+    fence: int
+
+
+class Store:
+    def __init__(self, path: Path):
+        self.path = path
+
+    @contextmanager
+    def connection(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.path, timeout=5, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("PRAGMA synchronous = FULL")
+            yield conn
+        finally:
+            conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        with self.connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                conn.rollback()
+                raise
+            else:
+                conn.commit()
+
+    def initialize(self) -> None:
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with self.connection() as conn:
+            conn.execute("PRAGMA journal_mode = WAL")
+        root = files("yt_mcp.db").joinpath("migrations")
+        migrations = sorted(
+            (f for f in root.iterdir() if f.name.endswith(".sql")),
+            key=lambda f: f.name,
+        )
+        with self.transaction() as conn:
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS schema_migrations "
+                "(name TEXT PRIMARY KEY, applied_at REAL NOT NULL)"
+            )
+            for migration in migrations:
+                if conn.execute(
+                    "SELECT 1 FROM schema_migrations WHERE name = ?", (migration.name,)
+                ).fetchone():
+                    continue
+                # Migrations contain individual SQL statements, not transaction directives.
+                buffer = ""
+                for line in migration.read_text(encoding="utf-8").splitlines(keepends=True):
+                    buffer += line
+                    if sqlite3.complete_statement(buffer):
+                        conn.execute(buffer)
+                        buffer = ""
+                if buffer.strip():
+                    raise ValueError(f"Incomplete migration: {migration.name}")
+                conn.execute(
+                    "INSERT INTO schema_migrations VALUES (?, ?)",
+                    (migration.name, time.time()),
+                )
+
+    def enqueue(self, kind: str, key: str, payload: dict) -> str:
+        if not kind or not key:
+            raise ValueError("Job kind and idempotency key are required")
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        with self.transaction() as conn:
+            existing = conn.execute(
+                "SELECT id, payload_json FROM jobs WHERE kind = ? AND idempotency_key = ?",
+                (kind, key),
+            ).fetchone()
+            if existing:
+                if existing["payload_json"] != encoded:
+                    raise IdempotencyConflict("Idempotency key reused with different payload")
+                return existing["id"]
+            job_id, now = str(uuid.uuid4()), time.time()
+            conn.execute(
+                "INSERT INTO jobs(id,kind,idempotency_key,payload_json,status,created_at,updated_at)"
+                " VALUES (?,?,?,?, 'pending',?,?)",
+                (job_id, kind, key, encoded, now, now),
+            )
+            return job_id
+
+    def claim(self, owner: str, kinds: tuple[str, ...], lease_seconds: int = 60) -> Claim | None:
+        if not owner or lease_seconds <= 0:
+            raise ValueError("Invalid worker lease")
+        if not kinds:
+            return None
+        marks = ",".join("?" for _ in kinds)
+        with self.transaction() as conn:
+            now = time.time()
+            row = conn.execute(
+                f"SELECT * FROM jobs WHERE status = 'pending' AND kind IN ({marks})"
+                " ORDER BY created_at, id LIMIT 1",
+                kinds,
+            ).fetchone()
+            if not row:
+                return None
+            conn.execute(
+                "UPDATE jobs SET status='running',owner=?,fence=fence+1,lease_until=?,"
+                "attempts=attempts+1,updated_at=? WHERE id=?",
+                (owner, now + lease_seconds, now, row["id"]),
+            )
+            return Claim(row["id"], row["kind"], json.loads(row["payload_json"]),
+                         owner, row["fence"] + 1)
+
+    def heartbeat(self, claim: Claim, lease_seconds: int = 60) -> bool:
+        if lease_seconds <= 0:
+            raise ValueError("Invalid worker lease")
+        with self.transaction() as conn:
+            now = time.time()
+            cursor = conn.execute(
+                "UPDATE jobs SET lease_until=?,updated_at=? WHERE id=? AND owner=? AND fence=?"
+                " AND status='running' AND lease_until>?",
+                (now + lease_seconds, now, claim.id, claim.owner, claim.fence, now),
+            )
+            return cursor.rowcount == 1
+
+    def finish(self, claim: Claim, *, result: dict | None = None,
+               error_code: str | None = None) -> bool:
+        status = "failed" if error_code else "completed"
+        with self.transaction() as conn:
+            now = time.time()
+            cursor = conn.execute(
+                "UPDATE jobs SET status=?,result_json=?,error_code=?,owner=NULL,"
+                "lease_until=NULL,updated_at=? WHERE id=? AND owner=? AND fence=?"
+                " AND status='running' AND lease_until>?",
+                (status, json.dumps(result) if result is not None else None, error_code,
+                 now, claim.id, claim.owner, claim.fence, now),
+            )
+            return cursor.rowcount == 1
+
+    def recover_expired(self) -> int:
+        """Do not replay ambiguous external effects automatically."""
+        with self.transaction() as conn:
+            now = time.time()
+            cursor = conn.execute(
+                "UPDATE jobs SET status='reconciliation_required',owner=NULL,"
+                "lease_until=NULL,fence=fence+1,updated_at=?"
+                " WHERE status='running' AND lease_until<=?",
+                (now, now),
+            )
+            return cursor.rowcount
+
+    def get(self, job_id: str) -> dict | None:
+        with self.connection() as conn:
+            row = conn.execute(
+                "SELECT id,kind,status,attempts,error_code,created_at,updated_at"
+                " FROM jobs WHERE id=?", (job_id,),
+            ).fetchone()
+            return dict(row) if row else None
