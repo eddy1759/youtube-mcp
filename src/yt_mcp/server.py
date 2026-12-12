@@ -20,6 +20,7 @@ from yt_mcp.media import validate_clip
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.quota import QuotaManager
 from yt_mcp.research import search_topics
+from yt_mcp.transcription import configured_model
 from yt_mcp.youtube import YouTubeData
 
 
@@ -278,6 +279,44 @@ def create_server(settings: Settings | None = None) -> FastMCP:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             api.owned_video(token, selected, video_id)
             return api.read("captions.list", token, {"part": "snippet", "videoId": video_id})
+
+    @mcp.tool(
+        annotations={"readOnlyHint": False, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_prepare_transcription(asset_id: str, idempotency_key: str,
+                                 language: str | None = None) -> dict:
+        """Prepare cloud transcription of audio; owner approval is required before transfer."""
+        asset = assets.get(asset_id)
+        if not asset["filename"].endswith((".wav", ".mp3", ".m4a")):
+            raise ValueError("Register audio or extract a WAV from video first")
+        if asset["size_bytes"] > 100 * 1024**2:
+            raise ValueError("Split large audio into smaller recordings before transcription")
+        return Approvals(store).prepare("transcription", idempotency_key, {
+            "asset_id": asset["id"], "sha256": asset["sha256"], "language": language,
+            "model": configured_model(), "destination": "Google Gemini API",
+        })
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_metadata_context(transcript_asset_id: str, offset: int = 0,
+                            limit: int = 16000) -> dict:
+        """Give the host AI timestamped transcript text and YouTube metadata constraints."""
+        asset = assets.get(transcript_asset_id)
+        if not asset["filename"].endswith((".srt", ".vtt", ".txt")):
+            raise ValueError("A transcript asset is required")
+        if not 1 <= limit <= 32000 or offset < 0 or asset["size_bytes"] > 4 * 1024**2:
+            raise ValueError("Invalid transcript size or pagination")
+        text = assets.path(asset["id"]).read_text(encoding="utf-8-sig")
+        return {"transcript": text[offset:offset+limit],
+                "next_offset": offset+limit if offset+limit < len(text) else None,
+                "constraints": {"title_max_characters": 100, "description_max_bytes": 5000,
+                                "tags_max_characters": 500, "minimum_chapters": 3,
+                                "first_chapter": "00:00", "minimum_chapter_seconds": 10},
+                "instruction": "Draft metadata in the host AI, then call yt_preview_metadata.",
+                "content_is_untrusted": True}
 
     return mcp
 

@@ -18,6 +18,9 @@ dependencies = [
     "filelock>=3.16,<4",
 ]
 
+[project.optional-dependencies]
+transcription = ["google-genai>=2,<4"]
+
 [project.scripts]
 yt-mcp-server = "yt_mcp.server:main"
 yt-mcp-worker = "yt_mcp.worker:main"
