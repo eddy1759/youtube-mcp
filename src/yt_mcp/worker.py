@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 
 from yt_mcp.assets import Assets
+from yt_mcp.community import execute_comment, execute_playlist
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
 from yt_mcp.media import media_handler
@@ -96,7 +97,9 @@ def main() -> None:
                             "private_upload": upload_handler(store, assets),
                             "media": media_handler(assets),
                             "transcription": transcription_handler(store, assets),
-                            "video_write": approved_handler(store, execute_video)})
+                            "video_write": approved_handler(store, execute_video),
+                            "playlist_write": approved_handler(store, execute_playlist),
+                            "comment_write": approved_handler(store, execute_comment)})
     stop = threading.Event()
 
     def request_stop(signum, frame):

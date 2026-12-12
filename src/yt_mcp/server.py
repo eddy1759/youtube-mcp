@@ -14,6 +14,13 @@ from yt_mcp.approvals import Approvals
 from yt_mcp.assets import Assets
 from yt_mcp.auth import ANALYTICS_SCOPE, MANAGE_SCOPE, access_token
 from yt_mcp.channels import Channels
+from yt_mcp.community import (
+    owned_comment,
+    owned_playlist,
+    owned_playlist_item,
+    playlist_payload,
+    playlist_snapshot,
+)
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
@@ -402,6 +409,77 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                     lambda video: {"operation": "delete",
                                                    "etag": video.get("etag"),
                                                    "title": video["snippet"]["title"]})
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_playlist(action: str, idempotency_key: str, channel: str | None = None,
+                            playlist_id: str | None = None, video_id: str | None = None,
+                            item_id: str | None = None, position: int | None = None,
+                            title: str | None = None, description: str | None = None,
+                            privacy: str | None = None) -> dict:
+        """Prepare create, update, delete, add, remove or reorder; owner approval required."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        p = {"action": action, **channel_binding(selected)}
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            if action == "create":
+                p["body"] = playlist_payload(title or "", description or "", privacy or "private")
+            elif action in ("update", "delete", "add"):
+                if not playlist_id:
+                    raise ValueError("Playlist ID required")
+                item = owned_playlist(api, token, selected, playlist_id)
+                p.update({"playlist_id": playlist_id, "before": playlist_snapshot(item)})
+                if action == "update":
+                    old = p["before"]
+                    body = playlist_payload(title if title is not None else old["snippet"]["title"],
+                        description if description is not None else old["snippet"].get("description", ""),
+                        privacy if privacy is not None else old["status"]["privacyStatus"])
+                    if "defaultLanguage" in old["snippet"]:
+                        body["snippet"]["defaultLanguage"] = old["snippet"]["defaultLanguage"]
+                    p["body"] = body
+                if action == "add":
+                    if not video_id:
+                        raise ValueError("Video ID required")
+                    api.owned_video(token, selected, video_id)
+                    p["video_id"] = video_id
+            elif action in ("remove", "reorder"):
+                if not item_id:
+                    raise ValueError("Playlist item ID required")
+                item = owned_playlist_item(api, token, selected, item_id)
+                p.update({"item_id": item_id, "playlist_id": item["snippet"]["playlistId"],
+                          "etag": item.get("etag"), "video_title": item["snippet"].get("title")})
+                if action == "reorder":
+                    if position is None or position < 0:
+                        raise ValueError("A non-negative position is required")
+                    p["position"] = position
+            else:
+                raise ValueError("Unsupported playlist action")
+        return Approvals(store).prepare("playlist_write", idempotency_key, p)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_comment(action: str, comment_id: str, idempotency_key: str,
+                           channel: str | None = None, text: str | None = None,
+                           moderation_status: str | None = None, ban_author: bool = False) -> dict:
+        """Prepare reply, moderate or delete_own on an owned video's comment. CLI approval required."""
+        if action not in ("reply", "moderate", "delete_own"):
+            raise ValueError("Unsupported comment action")
+        if action == "reply" and (not text or not text.strip() or len(text) > 10000):
+            raise ValueError("Invalid reply text")
+        if action == "moderate" and moderation_status not in ("published", "heldForReview", "rejected"):
+            raise ValueError("Unsupported moderation status")
+        if ban_author and (action != "moderate" or moderation_status != "rejected"):
+            raise ValueError("Ban requires rejected moderation status")
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            item = owned_comment(api, token, selected, comment_id)
+        p = {**channel_binding(selected), "action": action, "comment_id": comment_id,
+             "etag": item.get("etag"), "original_text": item["snippet"].get("textOriginal"),
+             "text": text, "moderation_status": moderation_status, "ban_author": ban_author}
+        return Approvals(store).prepare("comment_write", idempotency_key, p)
 
     return mcp
 

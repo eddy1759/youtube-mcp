@@ -15,6 +15,15 @@ from yt_mcp.youtube import BASE, YouTubeAPIError, YouTubeData
 WRITE_ENDPOINTS = {
     "videos.update": ("PUT", "videos"),
     "videos.delete": ("DELETE", "videos"),
+    "playlists.insert": ("POST", "playlists"),
+    "playlists.update": ("PUT", "playlists"),
+    "playlists.delete": ("DELETE", "playlists"),
+    "playlistItems.insert": ("POST", "playlistItems"),
+    "playlistItems.update": ("PUT", "playlistItems"),
+    "playlistItems.delete": ("DELETE", "playlistItems"),
+    "comments.insert": ("POST", "comments"),
+    "comments.setModerationStatus": ("POST", "comments/setModerationStatus"),
+    "comments.delete": ("DELETE", "comments"),
 }
 
 

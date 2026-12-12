@@ -26,6 +26,13 @@ COSTS: dict[str, tuple[str, int]] = {
     "thumbnails.set": ("general", 50),
     "playlistItems.insert": ("general", 50),
     "playlists.insert": ("general", 50),
+    "playlists.update": ("general", 50),
+    "playlists.delete": ("general", 50),
+    "playlistItems.update": ("general", 50),
+    "playlistItems.delete": ("general", 50),
+    "comments.insert": ("general", 50),
+    "comments.setModerationStatus": ("general", 50),
+    "comments.delete": ("general", 50),
 }
 
 
