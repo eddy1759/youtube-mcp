@@ -12,11 +12,15 @@ dependencies = [
     "fastmcp==4.2.8",
     "platformdirs>=4,<5",
     "tzdata>=2025.1",
+    "google-auth-oauthlib>=1.2,<2",
+    "keyring>=25,<26",
+    "httpx>=0.28,<1",
 ]
 
 [project.scripts]
 yt-mcp-server = "yt_mcp.server:main"
 yt-mcp-worker = "yt_mcp.worker:main"
+yt-mcp = "yt_mcp.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "pytest-asyncio>=0.25,<2", "ruff>=0.9,<1"]
