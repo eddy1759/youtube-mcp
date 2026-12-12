@@ -2,7 +2,7 @@
 
 Local-first YouTube channel management and media automation. The connected AI client supplies reasoning; this Python/FastMCP server supplies typed tools, persistent state and independent execution.
 
-**Development preview.** Private uploads require local approval. Remote HTTP is experimental and disabled by default. See [implementation tracker](docs/IMPLEMENTATION_TRACKER.md) for unfinished capabilities.
+**Development preview.** YouTube mutations require owner CLI approval. Remote HTTP is experimental and disabled by default. See [implementation tracker](docs/IMPLEMENTATION_TRACKER.md) for unfinished capabilities.
 
 ## Install
 
@@ -26,7 +26,7 @@ uv run yt-mcp auth list
 uv run yt-mcp auth default the-yesterday-shelf
 ```
 
-The extra flags request additional scopes; omit unneeded flags. Use auth reconnect instead of auth add for an existing alias. Reconnect requests the scopes specified on that command, so include all required flags. Google may require reauthorization for testing-mode refresh tokens. The local OAuth client must select the intended YouTube channel. Tokens stay in an OS-backed keyring.
+The extra flags request additional scopes; omit unneeded flags. Add --monetary for authorized revenue analytics (eligible monetized channels only). Use auth reconnect instead of auth add for an existing alias. Reconnect requests the scopes specified on that command, so include all required flags. Google may require reauthorization for testing-mode refresh tokens. The local OAuth client must select the intended YouTube channel. Tokens stay in an OS-backed keyring.
 
 ## Run
 
@@ -75,6 +75,29 @@ This requires a separate Gemini API key, not the YouTube OAuth JSON. Audio leave
 
 See [remote OAuth setup](docs/REMOTE_SETUP.md). Do not expose the experimental endpoint before negative security and live interoperability tests pass. It uses a separate Web OAuth client, not your downloaded desktop client.
 
+## Additional operations
+
+All consequential writes are prepared by the MCP and executed by the independent worker only after the local owner reviews and approves the exact payload. The local CLI is a trust boundary only for MCP-only clients; a coding agent with unrestricted access to the same OS account can also run CLI commands, so require explicit human terminal approval and restrict agent shell permissions.
+
+- yt_prepare_video_update, yt_prepare_visibility and yt_prepare_video_delete: metadata and visibility changes, eligible scheduled publication, permanent deletion.
+- yt_prepare_playlist and yt_prepare_comment: playlist mutations and comment moderation/replies.
+- yt_compose_thumbnail, yt_validate_media, yt_view_thumbnail and yt_prepare_media_write: crop/pad, validation, image content for host vision, thumbnail and caption writes.
+- yt_download_caption: authorized SRT download into the local asset registry.
+- yt_channel_profile, yt_prepare_branding and yt_prepare_localizations: supported channel profile, branding and translated metadata.
+- yt_save_template, yt_list_templates and yt_apply_template: immutable versions of local footers and tags.
+- yt_list_reporting, yt_get_report_rows and yt_prepare_reporting_job: bulk report discovery, bounded CSV queries and approved reporting job lifecycle. Enable YouTube Reporting API in the same Google project.
+- yt_analytics with preset revenue_daily: monetary scope required; no revenue values are invented.
+
+For authorized direct HTTPS source media, use the owner-operated CLI:
+
+```powershell
+uv run yt-mcp assets import-url "https://example.com/source.mp4" --extension .mp4
+```
+
+The importer pins public DNS addresses, validates redirects and enforces time and size limits. It is not a YouTube downloader. Register only media you own or are permitted to use. Imported content still needs actual media validation.
+
+Post-upload actions are presently separate approval jobs; do not assume a single atomic upload-plus-thumbnail/caption/playlist transaction. Complete them while the video remains private, then separately approve visibility.
+
 ## Known gaps
 
-Full video editing, public/scheduled publishing, post-upload thumbnail/caption/playlist writes, URL imports, Reporting API, live experiments, advanced growth scores, complete credential revocation/retention, and full release testing are not finished. No general-purpose LLM API is needed.
+A unified publishing saga, complete job cancellation/retry, channel banners and watermarks, advanced thumbnail design and automatic Shorts reframing, local Whisper, full credential revocation and API data retention, arbitrary analytics queries, custom derived metrics/live experiments, persistent recurring workflows, dependency lockfile, full performance/security tests, and real remote client interoperability are unfinished. The HTTP endpoint remains opt-in and read-only. No general-purpose LLM API is needed.

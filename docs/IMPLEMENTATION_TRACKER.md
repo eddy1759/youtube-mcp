@@ -1,58 +1,61 @@
 # Implementation tracker
 
-Status: development preview. A checked item indicates source implementation, not successful real-provider verification.
+Development preview. A checked item means source implementation exists; it does not certify live provider interoperability or release readiness.
 
 ## Phase 1 — foundation and publishing
 
-- [x] Python / FastMCP stdio bootstrap.
-- [x] SQLite migrations, atomic claims, leases, fencing and job result/progress.
-- [x] Independent worker and diagnostic handler.
-- [x] Project quota ledger and Pacific-time reset.
-- [x] Google desktop OAuth, channel identity, scope options and reconnection.
-- [x] Owner-operated staged asset registry and SHA-256 validation.
-- [x] Owner CLI operation-bound approvals.
-- [x] Private 16 MiB upload protocol and server-confirmed checkpoints.
-- [x] Known active session recovery; ambiguous initialization requires reconciliation.
-- [ ] Live private upload and crash/restart tests with actual Google account.
-- [ ] Complete OAuth revocation, data retention, cleanup and audit lifecycle.
-- [ ] Public URL ingestion with SSRF safeguards.
-- [ ] Post-upload thumbnail, caption and playlist writes.
-- [ ] Public/unlisted visibility, scheduling and safe deletion.
-- [ ] Commit dependency lockfile and complete security/reliability gates.
+- [x] Python/FastMCP stdio, SQLite migrations, atomic claims, leases and fencing.
+- [x] Independent worker, job status, progress and results.
+- [x] Project quota ledger, Pacific-time resets and deferred jobs.
+- [x] Desktop Google OAuth, channel aliases, scope flags and reconnect.
+- [x] Owner CLI asset staging, hashes and operation-bound approvals.
+- [x] Private 16 MiB resumable uploads, confirmed checkpoints and active-session recovery.
+- [x] Owner CLI direct HTTPS URL import with DNS pinning, redirects and bounded size.
+- [x] Separate approved public/unlisted/private visibility and eligible scheduling operations.
+- [ ] Unified upload-plus-thumbnail/captions/playlists saga, processing-state checks, cancellation and safe retries.
+- [ ] Live Google OAuth and private upload/restart tests.
+- [ ] Revocation, retention/deletion, audit and credential cleanup lifecycle.
+- [ ] Content probing of staged imports, further security testing and dependency lockfile.
 
 ## Phase 2 — channel management and analytics
 
-- [x] Video inventory, owned video detail and metadata preview.
-- [x] Official Analytics API presets and public topic search evidence.
-- [x] Playlist, comments and caption-track reads.
-- [ ] All write operations for video metadata, branding, playlists, comments and captions.
-- [ ] Reporting API, monetary reports, full metric/dimension compatibility matrix.
-- [ ] Templates and derived-metric policy approval.
-- [ ] Actual channel verification and data retention.
+- [x] Owned video inventory/detail, approved metadata edits, visibility and delete.
+- [x] Metadata validation, versioned footer/tag templates and localized metadata merge.
+- [x] Playlist reads and approved create/update/delete/add/remove/reorder.
+- [x] Comment reads and approved reply/moderate/ban/delete-own on owned videos.
+- [x] Channel profile, supported branding fields and translations.
+- [x] Official Analytics API presets, authorized monetary daily report and public search evidence.
+- [x] Reporting API types/jobs/reports, approved job lifecycle and bounded CSV rows.
+- [ ] Complete channel branding (banner/watermark), playlist name resolution, complete comment coverage.
+- [ ] Complete custom metric/dimension registry, report exports and scheduled synchronization.
+- [ ] Live provider validation and API data retention/deletion requirements.
+- [ ] Derived metric approval and validated growth scores.
 
 ## Phase 3 — media and transcription
 
-- [x] FFmpeg worker for vertical letterboxed clips, PNG frames and mono WAV extraction.
-- [x] Optional Gemini audio transcription, timestamp validation and SRT output.
-- [x] Transcript metadata context for host AI.
-- [ ] Live FFmpeg and Gemini integration tests, chunked long-audio processing, cleanup retry.
-- [ ] Thumbnail composition/validation/upload and image result support.
-- [ ] Caption CRUD and subtitle rendering; local Whisper fallback.
+- [x] FFmpeg worker for vertical letterboxed clips, frame and WAV extraction.
+- [x] Optional Gemini transcription, word timing/SRT and transcript context.
+- [x] Thumbnail crop/pad, validation, MCP image content and approved upload.
+- [x] Caption validation, insert, replace, delete and authorized download.
+- [ ] Real FFmpeg/Gemini tests, long-audio splitting, cleanup retries and offline Whisper.
+- [ ] Text/branding composition, image generation via host, automatic subject reframing and subtitle burn-in.
+- [ ] Full faceless-video production workflow.
 
 ## Phase 4 — experiments and reliability
 
-- [x] Offline reproducible balanced experiment designs.
-- [x] Upload recovery and deferred jobs.
-- [ ] Persistent experiment scheduling and statistical validation after policy review.
-- [ ] Periodic analytics sync, OS worker installation, performance and fault injection gates.
-- [ ] Live experiments remain disabled; no automatic winner applies.
+- [x] Offline balanced reproducible experiment plans.
+- [x] Persistent upload recovery, job inspection, deferred execution and ambiguous-write reconciliation.
+- [ ] Recurring workflow scheduler and job lifecycle administration.
+- [ ] Live experiment policy approval, scheduling, statistical validation and winner application.
+- [ ] Mandatory load, fault-injection and security testing; OS service setup.
+- [ ] Live experiments and derived metrics remain disabled.
 
 ## Phase 5 — remote access
 
-- [x] Opt-in Streamable HTTP and Google OAuth proxy configuration.
-- [x] Owner subject and remote read-tool allowlist.
-- [ ] Full transport security tests: non-owner, unauthenticated, callback, origin/host, rate limits.
-- [ ] Stable tunnel provisioning, token persistence, real client compatibility and account eligibility.
-- [ ] Remote write tools only after separate approval and security review.
+- [x] Experimental opt-in Streamable HTTP with Google OAuth proxy and owner subject.
+- [x] Remote read-tool allowlist; local files and writes restricted.
+- [ ] Full HTTP negative security tests, callback/host/origin validation, rate limiting and token persistence.
+- [ ] Named tunnel provisioning and actual client interoperability/eligibility tests.
+- [ ] Remote writes only following security review.
 
-All phases are in progress. No public endpoint has been deployed and no live channel content has been modified during development.
+Do not expose remote HTTP before the security gate. No live YouTube changes were made by the implementation agent. The owner's downloaded OAuth client JSON belongs outside the repository.
