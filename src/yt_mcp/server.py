@@ -58,6 +58,7 @@ from yt_mcp.research import (
 from yt_mcp.shorts import VIDEO_SUFFIXES, candidate_context, probe, validate_segment
 from yt_mcp.storyboard import prepare_storyboard
 from yt_mcp.templates import Templates
+from yt_mcp.thumbnail_design import design_thumbnail
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
@@ -928,6 +929,13 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                      music_volume, rights_confirmed)
         job = store.enqueue("storyboard_production", idempotency_key, payload)
         return {"job_id": job, "status": store.get(job)["status"]}
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": False})
+    def yt_design_thumbnail(asset_id: str, headline: str, side: str = "left",
+                            foreground: str = "#FFFFFF", accent: str = "#FFC107") -> dict:
+        """Compose a high-contrast 1280x720 headline thumbnail; host AI reviews the result."""
+        return design_thumbnail(assets, asset_id, headline, side, foreground, accent)
 
     return mcp
 
