@@ -29,6 +29,8 @@ def validate_caption(data: bytes, suffix: str) -> dict:
     if len(data) > MAX_CAPTION or suffix not in (".srt", ".vtt"):
         raise ValueError("Unsupported caption file or size")
     text = data.decode("utf-8-sig")
+    if not text.strip():
+        raise ValueError("Empty caption file")
     if suffix == ".vtt" and not text.startswith("WEBVTT"):
         raise ValueError("Missing WEBVTT header")
     count, previous = 0, -1

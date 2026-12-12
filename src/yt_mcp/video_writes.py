@@ -67,9 +67,9 @@ def execute_video(api, token, channel, payload, lost) -> dict:
     if snapshot(current, part) != payload["before"]:
         raise ReconciliationRequired("VIDEO_CHANGED_SINCE_APPROVAL")
     after = payload["after"]
-    if part == "status" and after.get("publishAt"):
-        if datetime.fromisoformat(after["publishAt"]) <= datetime.now(UTC):
-            raise ValueError("SCHEDULE_EXPIRED")
+    if (part == "status" and after.get("publishAt")
+            and datetime.fromisoformat(after["publishAt"]) <= datetime.now(UTC)):
+        raise ValueError("SCHEDULE_EXPIRED")
     ensure_live(lost)
     result = write(api, token, "videos.update", {"part": part},
                    {"id": video_id, part: after},

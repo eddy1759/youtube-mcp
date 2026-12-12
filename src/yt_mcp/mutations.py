@@ -64,6 +64,8 @@ def write_request(api, token, endpoint, method, url, params, *,
         api.quota.block(COSTS[endpoint][0], pt_date=day)
         _, reset = quota_window(datetime.now(UTC))
         raise DeferredJob("QUOTA_EXCEEDED", reset.timestamp())
+    if response.status_code == 412:
+        raise ReconciliationRequired("RESOURCE_CHANGED_SINCE_APPROVAL")
     if response.status_code in (408, 429) or response.status_code >= 500:
         raise ReconciliationRequired("WRITE_OUTCOME_UNKNOWN")
     raise YouTubeAPIError(f"WRITE_HTTP_{response.status_code}")
