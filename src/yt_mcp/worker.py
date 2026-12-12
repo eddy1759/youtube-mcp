@@ -12,6 +12,7 @@ from yt_mcp.community import execute_comment, execute_playlist
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Claim, Store
 from yt_mcp.media import media_handler
+from yt_mcp.media_writes import execute_media_write
 from yt_mcp.mutations import approved_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.transcription import transcription_handler
@@ -99,7 +100,8 @@ def main() -> None:
                             "transcription": transcription_handler(store, assets),
                             "video_write": approved_handler(store, execute_video),
                             "playlist_write": approved_handler(store, execute_playlist),
-                            "comment_write": approved_handler(store, execute_comment)})
+                            "comment_write": approved_handler(store, execute_comment),
+                            "media_write": approved_handler(store, execute_media_write(assets))})
     stop = threading.Event()
 
     def request_stop(signum, frame):

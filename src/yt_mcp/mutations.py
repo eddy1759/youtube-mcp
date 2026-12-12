@@ -24,19 +24,26 @@ WRITE_ENDPOINTS = {
     "comments.insert": ("POST", "comments"),
     "comments.setModerationStatus": ("POST", "comments/setModerationStatus"),
     "comments.delete": ("DELETE", "comments"),
+    "captions.delete": ("DELETE", "captions"),
 }
 
 
 def write(api: YouTubeData, token: str, endpoint: str, params: dict,
           body: dict | None = None, *, headers: dict | None = None) -> dict:
     method, resource = WRITE_ENDPOINTS[endpoint]
+    return write_request(api, token, endpoint, method, f"{BASE}/{resource}",
+                         params, json_body=body, headers=headers)
+
+
+def write_request(api, token, endpoint, method, url, params, *,
+                  json_body=None, content=None, headers=None) -> dict:
     try:
         day = api.quota.reserve(endpoint)
     except QuotaExceeded as exc:
         raise DeferredJob("QUOTA_EXCEEDED", exc.reset_at.timestamp()) from None
     try:
         response = api.client.request(
-            method, f"{BASE}/{resource}", params=params, json=body,
+            method, url, params=params, json=json_body, content=content,
             headers={"Authorization": f"Bearer {token}", **(headers or {})},
             timeout=30, follow_redirects=False,
         )

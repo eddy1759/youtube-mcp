@@ -25,6 +25,16 @@ from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
 from yt_mcp.media import validate_clip
+from yt_mcp.media_writes import (
+    MAX_CAPTION,
+    MAX_THUMB,
+    checked_asset,
+    compose_thumbnail,
+    download_caption,
+    thumbnail_info,
+    track,
+    validate_caption,
+)
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
 from yt_mcp.quota import QuotaManager
@@ -480,6 +490,72 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
              "etag": item.get("etag"), "original_text": item["snippet"].get("textOriginal"),
              "text": text, "moderation_status": moderation_status, "ban_author": ban_author}
         return Approvals(store).prepare("comment_write", idempotency_key, p)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": False})
+    def yt_compose_thumbnail(asset_id: str, fit: str = "crop") -> dict:
+        """Create a 1280x720 JPEG from a registered image using crop or pad."""
+        return compose_thumbnail(assets, asset_id, fit=fit)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_validate_media(asset_id: str, kind: str) -> dict:
+        """Validate a registered thumbnail or timed caption asset."""
+        if kind == "thumbnail":
+            _, data = checked_asset(assets, asset_id, MAX_THUMB)
+            return thumbnail_info(data)
+        if kind == "caption":
+            asset, data = checked_asset(assets, asset_id, MAX_CAPTION)
+            return validate_caption(data, "." + asset["filename"].rsplit(".", 1)[-1])
+        raise ValueError("Unsupported media type")
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_prepare_media_write(video_id: str, action: str, idempotency_key: str,
+                               channel: str | None = None, asset_id: str | None = None,
+                               caption_id: str | None = None, language: str | None = None,
+                               name: str = "", draft: bool = False) -> dict:
+        """Prepare thumbnail set, caption insert, replacement or deletion for owner approval."""
+        if action not in ("thumbnail", "caption_insert", "caption_replace", "caption_delete"):
+            raise ValueError("Unsupported operation")
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        p = {**channel_binding(selected), "video_id": video_id, "action": action}
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            api.owned_video(token, selected, video_id)
+            if action in ("caption_replace", "caption_delete"):
+                if not caption_id:
+                    raise ValueError("Caption ID required")
+                item = track(api, token, selected, video_id, caption_id)
+                p.update({"caption_id": caption_id, "etag": item.get("etag")})
+            if action == "caption_insert":
+                if not language or len(language) > 35 or len(name.encode("utf-8")) > 150:
+                    raise ValueError("Invalid caption language or name")
+                p.update({"language": language, "name": name})
+            if action in ("caption_insert", "caption_replace"):
+                p["draft"] = draft
+        if action != "caption_delete":
+            if not asset_id:
+                raise ValueError("Asset ID required")
+            asset, data = checked_asset(assets, asset_id,
+                                        MAX_THUMB if action == "thumbnail" else MAX_CAPTION)
+            if action == "thumbnail":
+                p["validation"] = thumbnail_info(data)
+            else:
+                p["validation"] = validate_caption(data, "." + asset["filename"].rsplit(".", 1)[-1])
+            p.update({"asset_id": asset["id"], "sha256": asset["sha256"]})
+        return Approvals(store).prepare("media_write", idempotency_key, p)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": True})
+    def yt_download_caption(video_id: str, caption_id: str, channel: str | None = None) -> dict:
+        """Download an authorized caption as a registered local SRT asset."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, MANAGE_SCOPE)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return download_caption(api, token, selected, assets, video_id, caption_id)
 
     return mcp
 
