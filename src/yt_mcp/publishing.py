@@ -1,4 +1,5 @@
 """Worker-owned private upload handler and persistent checkpoints."""
+import json
 import logging
 import mimetypes
 import time
@@ -52,6 +53,8 @@ def upload_handler(store: Store, assets: Assets):
         asset = assets.get(payload["asset_id"])
         if asset["sha256"] != payload["sha256"] or asset["size_bytes"] != payload["size_bytes"]:
             raise ReconciliationRequired("ASSET_CHANGED")
+        if payload["metadata"]["status"]["privacyStatus"] != "private":
+            raise ReconciliationRequired("PRIVATE_UPLOAD_REQUIRED")
         path = assets.path(asset["id"])
         backend = os_keyring()
         quota = QuotaManager(store, selected["project_id"])
@@ -60,10 +63,10 @@ def upload_handler(store: Store, assets: Assets):
             row = conn.execute("SELECT * FROM upload_checkpoints WHERE job_id=?",
                                (claim.id,)).fetchone()
             approval = conn.execute(
-                "SELECT 1 FROM approvals WHERE job_id=? AND status='approved'",
+                "SELECT payload_json FROM approvals WHERE job_id=? AND status='approved'",
                 (claim.id,),
             ).fetchone()
-        if not approval:
+        if not approval or json.loads(approval["payload_json"]) != payload:
             raise ReconciliationRequired("APPROVAL_REQUIRED")
         if row and row["state"] == "complete":
             return {"video_id": row["video_id"], "privacy": "private"}

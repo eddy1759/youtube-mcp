@@ -17,6 +17,7 @@ from yt_mcp.db.store import Claim, Store
 from yt_mcp.media import media_handler
 from yt_mcp.media_writes import execute_media_write
 from yt_mcp.mutations import approved_handler
+from yt_mcp.publish_workflow import workflow_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.reporting import execute_reporting
 from yt_mcp.shorts import short_handler
@@ -101,6 +102,7 @@ def main() -> None:
     assets = Assets(store, settings.workspace)
     worker = Worker(store, {"diagnostics": diagnostics,
                             "private_upload": upload_handler(store, assets),
+                            "publish_workflow": workflow_handler(store, assets),
                             "media": media_handler(assets),
                             "transcription": transcription_handler(store, assets),
                             "video_write": approved_handler(store, execute_video),

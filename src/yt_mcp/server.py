@@ -40,6 +40,8 @@ from yt_mcp.media_writes import (
 )
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
+from yt_mcp.publish_steps import workflow_progress
+from yt_mcp.publish_workflow import prepare_plan
 from yt_mcp.quota import QuotaManager
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
@@ -833,6 +835,32 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             **channel_binding(selected), "part": "status", "before": before,
             "after": {"selfDeclaredMadeForKids": made_for_kids},
         })
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_prepare_publish_workflow(asset_id: str, title: str, description: str, tags: list[str],
+                                    category_id: str, made_for_kids: bool,
+                                    contains_synthetic_media: bool, idempotency_key: str,
+                                    channel: str | None = None, privacy: str = "private",
+                                    publish_at: datetime | None = None,
+                                    thumbnail_asset_id: str | None = None,
+                                    captions: list[dict[str, str]] | None = None,
+                                    playlist_ids: list[str] | None = None) -> dict:
+        """Prepare one approved private-first publishing workflow with visibility last."""
+        selected = channels.resolve(channel)
+        payload = prepare_plan(assets, selected, asset_id=asset_id, title=title,
+                               description=description, tags=tags, category_id=category_id,
+                               made_for_kids=made_for_kids, synthetic=contains_synthetic_media,
+                               privacy=privacy, publish_at=publish_at,
+                               thumbnail_asset_id=thumbnail_asset_id, captions=captions or [],
+                               playlist_ids=playlist_ids or [])
+        return Approvals(store).prepare("publish_workflow", idempotency_key, payload)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_publish_workflow_status(job_id: str) -> dict:
+        """Read upload and post-upload checkpoints, including ambiguous steps."""
+        return workflow_progress(store, job_id)
 
     return mcp
 
