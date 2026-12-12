@@ -1,0 +1,98 @@
+"""Independent worker with renewable claims and conservative recovery."""
+import argparse
+import logging
+import signal
+import sys
+import threading
+import uuid
+from collections.abc import Callable
+
+from yt_mcp.config import Settings
+from yt_mcp.db.store import Claim, Store
+
+logger = logging.getLogger(__name__)
+Handler = Callable[[Claim, threading.Event], dict]
+
+
+def diagnostics(claim: Claim, cancelled: threading.Event) -> dict:
+    """Side-effect-free smoke test for the worker lifecycle."""
+    if cancelled.is_set():
+        raise RuntimeError("Lease lost")
+    return {"status": "ok", "job_id": claim.id}
+
+
+class Worker:
+    def __init__(self, store: Store, handlers: dict[str, Handler], lease_seconds: int = 60):
+        if lease_seconds < 3:
+            raise ValueError("Lease must be at least three seconds")
+        self.store = store
+        self.handlers = handlers
+        self.lease_seconds = lease_seconds
+        self.owner = str(uuid.uuid4())
+
+    def run_once(self) -> bool:
+        self.store.recover_expired()
+        claim = self.store.claim(self.owner, tuple(self.handlers), self.lease_seconds)
+        if claim is None:
+            return False
+
+        done = threading.Event()
+        lost = threading.Event()
+
+        def renew() -> None:
+            while not done.wait(self.lease_seconds / 3):
+                try:
+                    if self.store.heartbeat(claim, self.lease_seconds):
+                        continue
+                except Exception:
+                    logger.exception("Worker heartbeat failed")
+                lost.set()
+                return
+
+        heartbeat = threading.Thread(target=renew, daemon=True)
+        heartbeat.start()
+        try:
+            try:
+                result = self.handlers[claim.kind](claim, lost)
+            except Exception:
+                # Do not log arbitrary provider exception bodies or payloads.
+                # External-effect handlers will need explicit reconciliation states.
+                logger.error("Job %s failed", claim.id)
+                if not lost.is_set():
+                    self.store.finish(claim, error_code="HANDLER_FAILED")
+            else:
+                if not lost.is_set() and not self.store.finish(claim, result=result):
+                    logger.warning("Job %s lost its lease before completion", claim.id)
+        finally:
+            done.set()
+            heartbeat.join()
+        return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="YouTube MCP background worker")
+    parser.add_argument("--once", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(stream=sys.stderr, level=logging.INFO)
+    settings = Settings.from_env()
+    settings.prepare()
+    store = Store(settings.database_path)
+    store.initialize()
+    worker = Worker(store, {"diagnostics": diagnostics})
+    stop = threading.Event()
+
+    def request_stop(signum, frame):
+        stop.set()
+
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+    while not stop.is_set():
+        processed = worker.run_once()
+        if args.once:
+            break
+        if not processed:
+            stop.wait(2)
+
+
+if __name__ == "__main__":
+    main()
