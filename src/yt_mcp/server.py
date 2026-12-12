@@ -40,6 +40,7 @@ from yt_mcp.media_writes import (
 )
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
+from yt_mcp.narration import narration_payload
 from yt_mcp.production import prepare_production
 from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.publish_workflow import prepare_plan
@@ -877,6 +878,16 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         job = store.enqueue("production", idempotency_key, p)
         return {"job_id": job, "status": store.get(job)["status"],
                 "planned_duration_seconds": p["duration_seconds"]}
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_generate_narration(text: str, idempotency_key: str, rights_confirmed: bool) -> dict:
+        """Queue offline narration with the owner-installed Piper voice; no cloud AI call."""
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        payload = narration_payload(text, rights_confirmed)
+        job = store.enqueue("narration", idempotency_key, payload)
+        return {"job_id": job, "status": store.get(job)["status"]}
 
     return mcp
 

@@ -17,6 +17,7 @@ from yt_mcp.db.store import Claim, Store
 from yt_mcp.media import media_handler
 from yt_mcp.media_writes import execute_media_write
 from yt_mcp.mutations import approved_handler
+from yt_mcp.narration import narration_handler
 from yt_mcp.production import production_handler
 from yt_mcp.publish_workflow import workflow_handler
 from yt_mcp.publishing import DeferredJob, upload_handler
@@ -105,6 +106,7 @@ def main() -> None:
                             "private_upload": upload_handler(store, assets),
                             "publish_workflow": workflow_handler(store, assets),
                             "production": production_handler(assets),
+                            "narration": narration_handler(assets),
                             "media": media_handler(assets),
                             "transcription": transcription_handler(store, assets),
                             "video_write": approved_handler(store, execute_video),
