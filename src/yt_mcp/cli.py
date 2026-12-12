@@ -3,6 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
+from yt_mcp.assets import Assets
 from yt_mcp.auth import connect_channel
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
@@ -20,13 +21,21 @@ def main() -> None:
     actions.add_parser("list")
     default = actions.add_parser("default")
     default.add_argument("alias")
+    assets = groups.add_parser("assets")
+    asset_actions = assets.add_subparsers(dest="action", required=True)
+    register = asset_actions.add_parser("add")
+    register.add_argument("path", type=Path)
+    asset_actions.add_parser("list")
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
     registry = Channels(store)
-    if args.action == "add":
+    if args.group == "assets":
+        library = Assets(store, settings.workspace)
+        result = library.register(args.path) if args.action == "add" else library.list()
+    elif args.action == "add":
         result = connect_channel(store, args.alias, args.client_secrets)
     elif args.action == "default":
         registry.set_default(args.alias)

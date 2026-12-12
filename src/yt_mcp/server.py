@@ -8,6 +8,7 @@ import httpx
 from fastmcp import FastMCP
 
 from yt_mcp import __version__
+from yt_mcp.assets import Assets
 from yt_mcp.auth import access_token
 from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
@@ -23,6 +24,7 @@ def create_server(settings: Settings | None = None) -> FastMCP:
     store.initialize()
     mcp = FastMCP("YouTube MCP")
     channels = Channels(store)
+    assets = Assets(store, settings.workspace)
 
     @mcp.tool(
         annotations={
@@ -97,6 +99,14 @@ def create_server(settings: Settings | None = None) -> FastMCP:
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             return api.list_channel_videos(token, selected, max_results, page_token)
+
+    @mcp.tool(
+        annotations={"readOnlyHint": True, "destructiveHint": False,
+                     "idempotentHint": True, "openWorldHint": False}
+    )
+    def yt_list_assets(limit: int = 50, offset: int = 0) -> list[dict]:
+        """List owner-registered local media assets without exposing absolute paths."""
+        return assets.list(limit, offset)
 
     return mcp
 
