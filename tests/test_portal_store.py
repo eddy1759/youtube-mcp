@@ -60,8 +60,8 @@ def test_client_registration_grants_and_irreversible_revocation(tmp_path):
     assert portal.client_grants("client-1")[0]["revoked_at"] is not None
     with pytest.raises(ValueError):
         portal.unblock("client-1")
-    portal.forget_client("client-1")
-    assert portal.clients() == []
+    assert portal.clients()[0]["revoked_at"] is not None
+    assert not portal.allow_client("client-1", "yt_health", frozenset({"research:read"}))
 
 
 def test_temporary_block_can_be_reversed_but_revocation_cannot(tmp_path):

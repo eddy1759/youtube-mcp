@@ -331,7 +331,9 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
             state = "Permanently revoked" if revoked else "Temporarily blocked" if blocked else "Active"
             controls = ""
             if revoked:
-                controls = form("/portal/forget", csrf, client_id, "Forget revoked client", "FORGET")
+                controls = (form("/portal/revoke", csrf, client_id, "Retry grant cleanup", "RETRY")
+                            if client["active_grants"] else
+                            '<p class="small">All tracked grants ended. Revocation tombstone retained to prevent stale tokens from being accepted.</p>')
             elif blocked:
                 controls = form("/portal/unblock", csrf, client_id, "Restore temporary access", "UNBLOCK")
                 controls += form("/portal/revoke", csrf, client_id, "Permanently revoke", "REVOKE")
@@ -447,7 +449,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                     raise ValueError("Confirmation required")
                 portal.unblock(target)
             elif operation == "revoke":
-                if fields.get("confirm", [""])[0] != "REVOKE":
+                if fields.get("confirm", [""])[0] not in ("REVOKE", "RETRY"):
                     raise ValueError("Confirmation required")
                 if auth_provider is None:
                     raise ValueError("OAuth revocation is unavailable")
@@ -457,10 +459,6 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                                 '<p>Local authorization is denied. Some local token-store cleanup did not complete. '
                                 'Review the server logs before reconnecting this client.</p>'
                                 '<a href="/portal">Back to workspace</a></section>')
-            elif operation == "forget":
-                if fields.get("confirm", [""])[0] != "FORGET":
-                    raise ValueError("Confirmation required")
-                portal.forget_client(target)
             elif operation == "channel_default":
                 if fields.get("confirm", [""])[0] != "DEFAULT":
                     raise ValueError("Confirmation required")
@@ -496,7 +494,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
     for route, operation in (
         ("/portal/approve", "approve"), ("/portal/block", "block"),
         ("/portal/unblock", "unblock"), ("/portal/revoke", "revoke"),
-        ("/portal/forget", "forget"), ("/portal/grants", "grants"),
+        ("/portal/grants", "grants"),
         ("/portal/channel-default", "channel_default"),
         ("/portal/channel-disconnect", "channel_disconnect"),
         ("/portal/sessions/revoke", "sessions"), ("/portal/logout", "logout"),

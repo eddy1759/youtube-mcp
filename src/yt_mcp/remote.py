@@ -90,7 +90,7 @@ class OwnerGoogleProvider(GoogleProvider):
             except Exception:  # noqa: BLE001 - the client is still denied by the durable middleware gate
                 local_cleanup_failures += 1
                 logger.error("FastMCP grant cleanup failed for a permanently revoked client")
-            finally:
+            else:
                 self.registry.mark_grant_revoked(client_id, grant_id)
         return {
             "client_id": client_id,

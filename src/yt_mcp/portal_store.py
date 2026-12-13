@@ -167,16 +167,6 @@ class PortalStore:
                 "WHERE client_id=? AND grant_id=?", (time.time(), client, grant_id)
             )
 
-    def forget_client(self, client):
-        with self.store.transaction() as conn:
-            row = conn.execute(
-                "SELECT revoked_at FROM remote_clients WHERE client_id=?", (client,)
-            ).fetchone()
-            if not row or row["revoked_at"] is None:
-                raise ValueError("Only permanently revoked clients can be forgotten")
-            self.audit(conn, "forget_revoked_client", client)
-            conn.execute("DELETE FROM remote_clients WHERE client_id=?", (client,))
-
     @staticmethod
     def audit(conn, event, target):
         conn.execute(
