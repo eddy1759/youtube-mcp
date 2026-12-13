@@ -16,10 +16,13 @@ Keep the existing Desktop OAuth client for local CLI channel linking and the one
 1. **Remote identity client:** used by FastMCP and the owner portal sign-in. Register `/auth/callback` and `/portal/callback`.
 2. **YouTube channel client:** used only for channel linking/reauthorization and YouTube refresh tokens. Register `/portal/channel/callback`. Its JSON must include `project_id` and use a different client ID.
 
-Use separate client IDs and secrets. This separation is important: revoking a channel's Google token must not revoke the owner's MCP identity-provider grant. Register these exact redirect URIs:
+Use separate client IDs and secrets. The server rejects a shared client ID so YouTube API scopes and refresh credentials remain isolated from the MCP identity provider.
 
+Remote identity client — authorized redirect URIs:
     https://YOUR_NGROK_DOMAIN/auth/callback
     https://YOUR_NGROK_DOMAIN/portal/callback
+
+YouTube channel client — authorized redirect URI:
     https://YOUR_NGROK_DOMAIN/portal/channel/callback
 
 Set both OAuth JSON paths outside the repository:
