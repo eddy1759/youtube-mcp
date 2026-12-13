@@ -1,19 +1,69 @@
-# Remote MCP (experimental, read-only)
+# Remote MCP and owner portal (development preview)
 
-Keep stdio as the default. The HTTP entrypoint refuses to run unless remote access is explicitly enabled and all required OAuth settings exist. Remote mode exposes only the owner-subject-allowlisted read tools; asset access, transcript retrieval, media generation, approvals and publishing are intentionally blocked.
+Local stdio remains the default. Remote mode is owner-only, opt-in, and bound to loopback behind a TLS tunnel. The same app works with ngrok or Cloudflare Tunnel. Do not expose production channels until live auth and negative tests pass. The portal and MCP OAuth are separate; Google YouTube refresh tokens remain in the local OS keyring.
 
-1. Create a separate Google **Web application** OAuth client. Your downloaded desktop client JSON is used for YouTube authorization, not this remote login.
-2. Create a stable named HTTPS tunnel hostname. Configure its origin service as http://127.0.0.1:8000 (forward the entire service, including OAuth discovery and callback routes).
-3. Register the HTTPS origin and the exact https://YOUR_HOST/auth/callback redirect in the Web OAuth client.
-4. Obtain and independently verify the immutable Google OIDC subject ID for the intended owner account. Do not use an email or an unverified token claim.
-5. Set YT_MCP_ENABLE_REMOTE=1, YT_MCP_REMOTE_BASE_URL=https://YOUR_HOST, YT_MCP_REMOTE_OWNER_SUB to that subject, and YT_MCP_REMOTE_CLIENT_SECRETS to the absolute path of the separate Web OAuth JSON.
-6. Run uv run yt-mcp-server --transport streamable-http --port 8000.
-7. Test OAuth on localhost/tunnel in a controlled environment and confirm non-owner requests and blocked tools are denied before using a real channel.
+## 1. Start ngrok
 
-Endpoint: https://YOUR_HOST/mcp
+Install the agent and configure its authtoken locally (see https://ngrok.com/docs/). Run:
 
-FastMCP Google OAuth proxy handles authorization discovery and client token issuance. Google YouTube tokens remain in the OS keyring. Remote OAuth token storage uses the provider's defaults; reauthentication after restart may be necessary. No tunnel has been provisioned, and live host interoperability has not been verified. Do not expose the endpoint until negative authorization, origin/host validation, rate-limit and callback tests have been completed.
+    ngrok http 8000
 
-References:
-- https://gofastmcp.com/docs/integrations/google
-- https://gofastmcp.com/docs/servers/authorization
+Use the exact assigned HTTPS domain. Prefer a stable development domain; changing domains requires new Google redirect registration and connector reauthorization. Forward the entire origin, not just /mcp. Preserve Host, disable request inspection where supported, and avoid adding a second authentication gate that blocks discovery. For production Cloudflare see deployment/cloudflared/config.example.yml.
+
+## 2. Google OAuth
+
+Keep the existing Desktop client for YouTube channel access. Create a separate Web application OAuth client for remote identity. Register both exact URLs under authorized redirect URIs:
+
+    https://YOUR_NGROK_DOMAIN/auth/callback
+    https://YOUR_NGROK_DOMAIN/portal/callback
+
+Configure the Google consent screen, test user and app identity. The MCP client callback URLs are separate and must not be added as Google upstream redirect URIs. Download the Web JSON outside the repo. Obtain the verified owner subject using the Desktop JSON:
+
+    uv run yt-mcp remote identify-owner --client-secrets "C:\Secrets\desktop.json"
+
+The command verifies Google's signed ID token and nonce and prints the subject. Only the intended owner should complete sign-in. No bootstrap credentials are saved.
+
+## 3. Configure and start
+
+PowerShell example. Replace all placeholders with actual values. Keep the signing key stable across restarts and private; generate it once and store in a local secret manager. Do not paste it into an AI prompt or commit it.
+
+    $env:YT_MCP_ENABLE_REMOTE = "1"
+    $env:YT_MCP_REMOTE_BASE_URL = "https://YOUR_NGROK_DOMAIN"
+    $env:YT_MCP_REMOTE_OWNER_SUB = "YOUR_VERIFIED_SUBJECT"
+    $env:YT_MCP_REMOTE_CLIENT_SECRETS = "C:\Secrets\web-client.json"
+    $env:YT_MCP_REMOTE_SIGNING_KEY = "YOUR_PERSISTENT_RANDOM_SECRET"
+    $env:YT_MCP_REMOTE_REDIRECT_URIS = "https://claude.ai/api/mcp/auth_callback,EXACT_CHATGPT_CALLBACK"
+    uv run yt-mcp-server --transport streamable-http --port 8000
+
+Generate a new random secret with a local Python process, for example:
+    uv run python -c "import secrets; print(secrets.token_urlsafe(48))"
+
+Copy the exact ChatGPT callback from its connector configuration; new connections may use a callback-ID-specific path. Only exact HTTPS client redirect URIs are accepted (no wildcard). If the ChatGPT UI only reveals its callback after initial setup, configure the exact URI then restart. The proxy supports DCR and enables CIMD; never override advertised auth methods or bypass signature checks. Live registration and exchange with both hosts must be tested.
+
+FastMCP handles consent, PKCE, token issuance, refresh and its encrypted disk-backed OAuth storage using the configured signing key and upstream credentials. Retain the provider's persistent data directory and keys, restrict filesystem permissions, and use a single server process. Changing keys/host may invalidate existing connections. Actual restart persistence and live refresh are release gates. The separate portal stores hashed 30-minute session tokens and 5-minute one-use login transactions in SQLite. No Google password is collected.
+
+## 4. Connect and use
+
+MCP endpoint: https://YOUR_NGROK_DOMAIN/mcp
+Portal: https://YOUR_NGROK_DOMAIN/portal
+
+Add the endpoint as a custom connector in Claude or ChatGPT (where supported by account/organization). Follow the branded native consent screen and Google login. The portal is separately authenticated and displays authorized local channels, observed client IDs and pending immutable operations. Sign in with the same designated owner. For writes, review the complete payload and type APPROVE; the background worker executes the queued job. No approval MCP tool exists. Browser sign-out removes the portal session. Blocking a client denies future tool calls for its observed ID; it is not provider-level token revocation or cancellation of already approved work.
+
+Default capabilities: research:read,channel:read. Set YT_MCP_REMOTE_CAPABILITIES to a comma-separated list for additional access:
+    research:read,channel:read,analytics:read,keyword:read,media:read,media:generate,videos:write,videos:publish,channel:write,workflows:read
+
+These are server-wide operator capability groups, not per-client OAuth scopes. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking still uses local CLI.
+
+## 5. Test before real use
+
+- Confirm GET /.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server match the public origin; verify S256, registration and supported auth methods.
+- Confirm anonymous POST /mcp returns 401 with WWW-Authenticate; wrong Host or Origin returns 403.
+- Test allowed and disallowed redirect URIs, wrong owner, expired state, replay, PKCE failure, token refresh and reconnect after restart.
+- Test client block and portal CSRF, approval expiry and job idempotency. Verify forbidden tools cannot execute.
+- Use a test channel, first read-only. Only then test a private upload.
+- Start worker separately: uv run yt-mcp-worker.
+- Run k6 discovery smoke test with an authorized test origin: k6 run -e MCP_ORIGIN=https://YOUR_NGROK_DOMAIN tests/performance/remote.js.
+- For production perform authenticated load, negative-security, revocation, storage and multi-client tests. Current aggregate limiter is 120 requests/minute per route group, not a distributed per-client limiter.
+- Stop the tunnel after testing. Do not use ngrok inspection logs to retain authorization codes, cookies or tokens.
+
+See official https://gofastmcp.com/docs/integrations/google and https://developers.openai.com/plugins/build/auth and https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp. The actual public endpoint and live Google/ChatGPT/Claude OAuth flows are not provisioned or certified by this implementation.

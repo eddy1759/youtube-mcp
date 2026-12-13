@@ -47,7 +47,7 @@ def verify_google(config, origin, code, login, owner):
             raise ValueError("Google login failed")
         token = response.json().get("id_token")
         if not isinstance(token, str):
-            raise ValueError("Missing Google identity token")
+            raise TypeError("Missing Google identity token")
     claims = id_token.verify_oauth2_token(token, GoogleRequest(), config["client_id"])
     if (claims.get("sub") != owner or claims.get("nonce") != login["nonce"]
             or claims.get("email_verified") is not True):
@@ -134,7 +134,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
                 raise ValueError("Missing login parameters")
             transaction = portal.consume(state, request.cookies.get(LOGIN, ""))
             await run_in_threadpool(verify_google, config, origin, code, transaction, owner)
-        except (ValueError, httpx.HTTPError, GoogleAuthError, RuntimeError, KeyError):
+        except (ValueError, TypeError, httpx.HTTPError, GoogleAuthError, RuntimeError, KeyError):
             return html("Access denied", '<section class="panel narrow"><h1>Connection not authorized.</h1>'
                         '<p>Use the designated owner account and start a fresh sign-in.</p>'
                         '<a class="button" href="/portal">Try again</a></section>', 403)
