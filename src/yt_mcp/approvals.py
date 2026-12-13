@@ -44,7 +44,7 @@ class Approvals:
                 raise ValueError("APPROVAL_NOT_FOUND")
             return self._view(row)
 
-    def approve(self, approval_id: str) -> str:
+    def approve(self, approval_id: str, *, actor: str = "local_cli") -> str:
         """Create the exact approved job in the same transaction; no mutable parameters."""
         with self.store.transaction() as conn:
             row = conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone()
@@ -65,4 +65,6 @@ class Approvals:
                 "UPDATE approvals SET status='approved',approved_at=?,job_id=? WHERE id=?",
                 (now, job_id, approval_id),
             )
+            conn.execute("INSERT INTO portal_audit(event,target,occurred_at) VALUES (?,?,?)",
+                         ("approval:" + actor, approval_id, now))
             return job_id

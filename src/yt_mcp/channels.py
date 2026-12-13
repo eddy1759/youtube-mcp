@@ -1,4 +1,5 @@
 """Local channel registry; never persist OAuth credentials here."""
+import json
 import re
 import time
 import uuid
@@ -45,6 +46,48 @@ class Channels:
         if row is None:
             raise ValueError("CHANNEL_NOT_CONNECTED")
         return dict(row)
+
+    def remove(self, alias: str) -> dict:
+        """Disconnect a channel only when no unresolved work still references it."""
+        with self.store.transaction() as conn:
+            row = conn.execute("SELECT * FROM channels WHERE alias=?", (alias,)).fetchone()
+            if row is None:
+                raise ValueError("CHANNEL_NOT_CONNECTED")
+            channel = dict(row)
+            channel_id = channel["id"]
+
+            def references_channel(value):
+                if isinstance(value, dict):
+                    if value.get("channel_id") == channel_id:
+                        return True
+                    return any(references_channel(item) for item in value.values())
+                if isinstance(value, list):
+                    return any(references_channel(item) for item in value)
+                return False
+
+            active = conn.execute(
+                "SELECT id,payload_json FROM jobs WHERE status IN "
+                "('pending','running','reconciliation_required')"
+            ).fetchall()
+            if any(references_channel(json.loads(job["payload_json"])) for job in active):
+                raise ValueError("CHANNEL_HAS_UNRESOLVED_JOBS")
+            approvals = conn.execute(
+                "SELECT payload_json FROM approvals WHERE status='pending' AND expires_at>?",
+                (time.time(),),
+            ).fetchall()
+            if any(references_channel(json.loads(item["payload_json"])) for item in approvals):
+                raise ValueError("CHANNEL_HAS_PENDING_APPROVALS")
+
+            conn.execute("DELETE FROM metadata_templates WHERE channel_id=?", (channel_id,))
+            conn.execute("UPDATE channels SET is_default=0 WHERE id=?", (channel_id,))
+            conn.execute("DELETE FROM channels WHERE id=?", (channel_id,))
+            if channel["is_default"]:
+                replacement = conn.execute(
+                    "SELECT id FROM channels ORDER BY created_at,alias LIMIT 1"
+                ).fetchone()
+                if replacement:
+                    conn.execute("UPDATE channels SET is_default=1 WHERE id=?", (replacement["id"],))
+            return channel
 
     def set_default(self, alias: str) -> None:
         with self.store.transaction() as conn:

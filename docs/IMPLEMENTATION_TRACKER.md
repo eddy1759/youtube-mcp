@@ -61,10 +61,18 @@ Development preview. A checked item means source implementation exists; it does 
 ## Phase 5 — remote access
 
 - [x] Experimental opt-in Streamable HTTP with Google OAuth proxy and owner subject.
-- [x] Remote read-tool allowlist; local files and writes restricted.
-- [ ] Full HTTP negative security tests, callback/host/origin validation, rate limiting and token persistence.
-- [ ] Named tunnel provisioning and actual client interoperability/eligibility tests.
-- [ ] Remote writes only following security review.
+- [x] Explicit remote tool allowlist; local filesystem operations remain local-only and remote provider writes are staged for exact owner approval.
+- [x] HTTP host/origin validation, request bounds, aggregate rate limits, PKCE owner sessions and FastMCP encrypted OAuth persistence configuration.
+- [x] Verified downstream client identity binding, owner subject enforcement, per-client grants and remote action-level restrictions.
+- [x] Per-client temporary block/unblock and permanent revocation: DCR registration deletion, tracked downstream FastMCP grant termination and durable client tombstones. Google upstream app grants are intentionally not revoked per client because they may be shared by other downstream clients.
+- [x] Browser channel linking with PKCE, verified owner identity, scope selection, a separate Google OAuth client and OS-keyring refresh-token storage.
+- [x] Portal channel default selection, reauthorization and disconnect with unresolved-job/approval guard and OS-keyring cleanup. Google app-level consent is intentionally retained because it may be shared by other channels.
+- [x] Owner session inventory/revoke-all and security audit activity.
+- [ ] Live Google OAuth/token refresh and channel linking/disconnecting tests.
+- [ ] Owner-facing Brand Account picker when one Google identity returns multiple YouTube channels; current discovery requires exactly one channel per authorization.
+- [ ] Actual ChatGPT/Claude CIMD/DCR/private_key_jwt interoperability and account eligibility.
+- [ ] Independent security review, authenticated load/fault-injection tests and production tunnel verification.
+- [ ] OAuth protocol scopes per client and multi-tenant isolation; current per-client capabilities are enforced at the application tool boundary.
 
 Do not expose remote HTTP before the security gate. No live YouTube changes were made by the implementation agent. The owner's downloaded OAuth client JSON belongs outside the repository.
 
@@ -80,3 +88,17 @@ Do not expose remote HTTP before the security gate. No live YouTube changes were
 - [x] Draft title comparison and explainable editorial SEO checklist.
 - [ ] Live keyword provider credentials and contract verification, YouTube use-case approval, live data validation.
 - [ ] True competitor historical backfill, independently verified Shorts classification and calibrated ranking forecasts are not available through the public API.
+
+
+## Phase 7 — remote owner portal and OAuth hardening
+
+- [x] Brand and public setup/privacy/terms pages; native FastMCP branded consent retains security binding.
+- [x] Separate browser owner login with state, nonce, PKCE, verified Google identity and hashed expiring sessions.
+- [x] Operator-selected capability ceiling, owner subject enforcement, per-client grants and observed client denylist.
+- [x] Browser operation review and explicit approval with same-origin/CSRF protections and audit records.
+- [x] Explicit signing key and framework-managed encrypted persistent token storage configuration.
+- [x] Exact HTTPS origin, exact registered client callback allowlist, HTTP host/origin guard, bounded requests and aggregate rate limits.
+- [x] ngrok and Cloudflare setup guides and a k6 discovery smoke-test script.
+- [ ] Live OAuth exchange/refresh/revocation, private_key_jwt/CIMD and ChatGPT/Claude interoperability; verify with actual clients.
+- [ ] Per-client OAuth protocol scope negotiation; current permissions are application-level grants under an operator-wide ceiling.
+- [ ] Multi-user/tenant isolation, independent security review, comprehensive authenticated k6/load tests, provider policy and data-lifecycle review.

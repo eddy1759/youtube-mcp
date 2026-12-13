@@ -14,6 +14,7 @@ from yt_mcp.downloads import import_url
 from yt_mcp.keywords import SERVICE
 from yt_mcp.publish_controls import control_workflow
 from yt_mcp.publish_steps import workflow_progress
+from yt_mcp.remote_identity import identify_owner
 from yt_mcp.tracking import list_watch, unwatch, watch
 from yt_mcp.transcription import KEY_SERVICE
 
@@ -67,13 +68,18 @@ def main() -> None:
             command.add_argument("target_id")
         if action == "watch":
             command.add_argument("--retention-days", type=int, default=30)
+    remote = groups.add_parser("remote")
+    remote.add_argument("action", choices=("identify-owner",))
+    remote.add_argument("--client-secrets", type=Path, required=True)
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
     registry = Channels(store)
-    if args.group == "keywords":
+    if args.group == "remote":
+        result = identify_owner(args.client_secrets)
+    elif args.group == "keywords":
         vault = os_keyring()
         if args.action == "set-key":
             key = getpass("Keyword Tool API key: ").strip()

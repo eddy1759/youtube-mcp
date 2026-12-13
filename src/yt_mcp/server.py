@@ -1,6 +1,7 @@
 """MCP entrypoint with local and explicitly enabled remote transports."""
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -75,9 +76,23 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     store.initialize()
     purge(store)
     if remote:
-        from yt_mcp.remote import remote_options
+        from mcp.types import Icon
 
-        mcp = FastMCP("YouTube MCP", **remote_options())
+        from yt_mcp.portal import attach_portal
+        from yt_mcp.portal_store import PortalStore
+        from yt_mcp.remote import remote_channel_config, remote_config, remote_options
+        from yt_mcp.remote_permissions import assert_remote_action, capabilities
+
+        origin, subject, config, _ = remote_config()
+        channel_config = remote_channel_config()
+        portal = PortalStore(store)
+        auth_options = remote_options(portal)
+        mcp = FastMCP("YouTube MCP", website_url=origin,
+                      icons=[Icon(src=origin + "/portal/logo.svg", mimeType="image/svg+xml")],
+                      **auth_options)
+        attach_portal(mcp, store, portal, origin, subject, config, channel_config,
+                      capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")),
+                      auth_provider=auth_options["auth"])
     else:
         mcp = FastMCP("YouTube MCP")
     channels = Channels(store)
@@ -182,7 +197,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                   tags: list[str], category_id: str,
                                   made_for_kids: bool, contains_synthetic_media: bool,
                                   idempotency_key: str, channel: str | None = None) -> dict:
-        """Prepare a private upload. Owner must approve through the local CLI."""
+        """Prepare a private upload. Owner must approve through the browser portal or local CLI."""
         selected = channels.resolve(channel)
         asset = assets.get(asset_id)
         if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
@@ -208,6 +223,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                      channel: str | None = None, video_id: str | None = None,
                      max_results: int = 50, start_index: int = 1) -> dict:
         """Fetch official channel analytics; presets include daily, retention and search terms."""
+        if remote and preset == "revenue_daily":
+            raise ValueError("Revenue analytics are local-only")
         selected = channels.resolve(channel)
         token = access_token(store, selected, MONETARY_SCOPE if preset == "revenue_daily" else ANALYTICS_SCOPE)
         with httpx.Client() as client:
@@ -421,7 +438,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                 category_id: str | None = None,
                                 language: str | None = None,
                                 audio_language: str | None = None) -> dict:
-        """Prepare a metadata edit with existing fields preserved. Requires owner CLI approval."""
+        """Prepare a metadata edit with existing fields preserved. Requires owner approval in the portal or CLI."""
         changes = {k: v for k, v in {"title": title, "description": description,
                    "tags": tags, "categoryId": category_id, "defaultLanguage": language,
                    "defaultAudioLanguage": audio_language}.items() if v is not None}
@@ -434,7 +451,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                               channel: str | None = None, publish_at: datetime | None = None,
                               made_for_kids: bool | None = None,
                               contains_synthetic_media: bool | None = None) -> dict:
-        """Prepare an exact visibility, scheduling or audience change for owner CLI approval."""
+        """Prepare an exact visibility or scheduling change for owner approval in the portal or CLI."""
         return prepare_video_change(video_id, channel, idempotency_key,
                                     lambda video: visibility_change(
                                         video, privacy, publish_at, made_for_kids,
@@ -458,6 +475,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                             title: str | None = None, description: str | None = None,
                             privacy: str | None = None) -> dict:
         """Prepare create, update, delete, add, remove or reorder; owner approval required."""
+        assert_remote_action(remote, "yt_prepare_playlist", action)
         selected = channels.resolve(channel)
         token = access_token(store, selected, MANAGE_SCOPE)
         p = {"action": action, **channel_binding(selected)}
@@ -502,9 +520,10 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_prepare_comment(action: str, comment_id: str, idempotency_key: str,
                            channel: str | None = None, text: str | None = None,
                            moderation_status: str | None = None, ban_author: bool = False) -> dict:
-        """Prepare reply, moderate or delete_own on an owned video's comment. CLI approval required."""
+        """Prepare an allowed comment reply for owner approval in the portal or CLI."""
         if action not in ("reply", "moderate", "delete_own"):
             raise ValueError("Unsupported comment action")
+        assert_remote_action(remote, "yt_prepare_comment", action)
         if action == "reply" and (not text or not text.strip() or len(text) > 10000):
             raise ValueError("Invalid reply text")
         if action == "moderate" and moderation_status not in ("published", "heldForReview", "rejected"):
@@ -546,6 +565,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                caption_id: str | None = None, language: str | None = None,
                                name: str = "", draft: bool = False) -> dict:
         """Prepare thumbnail set, caption insert, replacement or deletion for owner approval."""
+        assert_remote_action(remote, "yt_prepare_media_write", action)
         if action not in ("thumbnail", "caption_insert", "caption_replace", "caption_delete"):
             raise ValueError("Unsupported operation")
         selected = channels.resolve(channel)
@@ -814,7 +834,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                    channel: str | None = None, asset_id: str | None = None,
                                    timing_mode: str = "offsetFromStart", offset_ms: int = 0,
                                    duration_ms: int | None = None) -> dict:
-        """Prepare a banner upload, watermark upload or watermark removal for CLI approval."""
+        """Prepare a banner upload, watermark upload or watermark removal for owner approval."""
+        assert_remote_action(remote, "yt_prepare_branding_asset", action)
         if action not in ("banner_set", "watermark_set", "watermark_unset"):
             raise ValueError("Unsupported API operation; profile picture is Studio-only")
         selected = channels.resolve(channel)
@@ -1057,7 +1078,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         mcp = create_server(remote=True)
     except (ValueError, OSError):
         parser.error("Remote OAuth setup is missing or invalid; see docs/REMOTE_SETUP.md")
-    mcp.run(transport="http", host="127.0.0.1", port=args.port, path="/mcp", show_banner=False)
+    import uvicorn
+
+    from yt_mcp.http_guard import HTTPGuard
+    from yt_mcp.remote import remote_config
+
+    origin = remote_config()[0]
+    app = HTTPGuard(mcp.http_app(path="/mcp", transport="http", stateless_http=True,
+                                 allowed_hosts=[origin.removeprefix("https://")],
+                                 allowed_origins=[origin]), origin)
+    uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False)
 
 
 if __name__ == "__main__":
