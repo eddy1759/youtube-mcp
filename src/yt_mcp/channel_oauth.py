@@ -170,6 +170,9 @@ def disconnect_channel(store, alias):
     channel = Channels(store).resolve(alias)
     backend = os_keyring()
     with credential_lock(store, channel["id"]):
+        current = Channels(store).resolve(alias)
+        if current["id"] != channel["id"]:
+            raise ValueError("CHANNEL_CHANGED_DURING_DISCONNECT")
         raw = backend.get_password(SERVICE, channel["id"])
         try:
             credential = Credentials.from_authorized_user_info(json.loads(raw)) if raw else None
@@ -180,7 +183,7 @@ def disconnect_channel(store, alias):
         # keyring deletion so an already-resolved tool cannot refresh/use the token
         # in the gap between detaching the channel and removing its credential.
         removed = Channels(store).remove(alias)
-        provider_revoked = None
+        provider_revoked = False if raw and credential is None else None
         if credential:
             token = credential.refresh_token or credential.token
             if token:

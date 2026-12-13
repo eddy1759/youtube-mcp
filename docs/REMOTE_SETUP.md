@@ -12,13 +12,13 @@ Use the exact assigned HTTPS domain. Prefer a stable development domain; changin
 
 ## 2. Google OAuth
 
-Keep the existing Desktop client for YouTube channel access. Create a separate Web application OAuth client for remote identity. Register both exact URLs under authorized redirect URIs:
+Keep the existing Desktop OAuth client for local CLI channel linking and the one-time owner-subject bootstrap. Create a separate Web application OAuth client for remote MCP authentication, portal login and browser-based channel linking. The Web client JSON must include its `project_id`. Register both exact URLs under authorized redirect URIs:
 
     https://YOUR_NGROK_DOMAIN/auth/callback
     https://YOUR_NGROK_DOMAIN/portal/callback
     https://YOUR_NGROK_DOMAIN/portal/channel/callback
 
-Configure the Google consent screen, test user and app identity. The MCP client callback URLs are separate and must not be added as Google upstream redirect URIs. Download the Web JSON outside the repo. Obtain the verified owner subject using the Desktop JSON:
+Configure the Google consent screen, test user and app identity. Enable YouTube Data API v3 and YouTube Analytics API as needed, and configure the requested YouTube scopes on the consent screen. The MCP client callback URLs are separate and must not be added as Google upstream redirect URIs. Download the Web JSON outside the repo. Obtain the verified owner subject using the Desktop JSON:
 
     uv run yt-mcp remote identify-owner --client-secrets "C:\Secrets\desktop.json"
 
@@ -56,12 +56,12 @@ From the owner portal you can:
 - Change each AI client's application capability grants under the server-wide ceiling; temporarily block/unblock it; permanently revoke it; or forget a revoked record. Permanent revocation blocks the client, removes its DCR registration, ends every tracked FastMCP grant, and attempts to revoke the corresponding Google refresh/access token. If Google is unavailable, local access is still invalidated and the dashboard reports the upstream revocation failure. Forgetting the record does not restore old tokens; the client must authorize again.
 - Revoke all browser sessions and inspect the local administrative audit log. Sessions expire after 30 minutes and are capped at ten per owner.
 
-Blocking is temporary and does not revoke upstream tokens. Permanent revocation is the token-lifecycle action. Neither action cancels a job that was already approved or already executing; inspect jobs and stop the worker if an emergency requires stopping in-flight work. The portal is single-owner, not multi-tenant SaaS.
+Blocking is temporary and does not revoke upstream tokens. A blocked client cannot refresh while blocked; unblocking restores its still-valid grant. Permanent revocation is the token-lifecycle action. Neither action cancels a job that was already approved or already executing; inspect jobs and stop the worker if an emergency requires stopping in-flight work. The portal is single-owner, not multi-tenant SaaS.
 
 Default capabilities: research:read,channel:read. Set YT_MCP_REMOTE_CAPABILITIES to a comma-separated list for additional access:
     research:read,channel:read,analytics:read,keyword:read,media:read,media:generate,videos:write,videos:publish,channel:write,workflows:read
 
-These are application capability groups, not independently negotiated OAuth scopes. The environment sets a server-wide ceiling. Newly observed clients receive only the default read capabilities within that ceiling. In the authenticated owner portal, select the permitted capabilities for each client and type GRANTS to save. Reconnect or refresh tool discovery after changing grants. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking is available in the owner portal. The existing CLI channel commands remain supported.
+These are application capability groups, not independently negotiated OAuth scopes. The environment sets a server-wide ceiling. Newly observed clients receive only the default read capabilities within that ceiling. In the authenticated owner portal, select the permitted capabilities for each client and type GRANTS to save. Reconnect or refresh tool discovery after changing grants. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking and reauthorization are available in the owner portal. YouTube refresh tokens are stored only in the OS keyring and are never placed in SQLite. Disconnect attempts provider revocation and deletes the local keyring credential. The existing CLI channel commands remain supported.
 
 ## 5. Test before real use
 

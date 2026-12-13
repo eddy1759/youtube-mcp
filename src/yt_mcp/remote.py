@@ -69,7 +69,8 @@ class OwnerGoogleProvider(GoogleProvider):
         return token
 
     async def exchange_refresh_token(self, client, refresh_token, scopes):
-        if self.registry and client.client_id and self.registry.is_blocked(client.client_id):
+        if self.registry and (not getattr(client, "client_id", None)
+                or self.registry.is_blocked(client.client_id)):
             raise TokenError("invalid_grant", "This OAuth client is blocked or revoked")
         token = await super().exchange_refresh_token(client, refresh_token, scopes)
         await self._record_client_grant(client, token)
@@ -182,6 +183,8 @@ def remote_config():
     config = json.loads(Path(path).read_text(encoding="utf-8")).get("web", {})
     if not config.get("client_id") or not config.get("client_secret"):
         raise ValueError("A Google Web OAuth client is required, not a desktop client")
+    if not isinstance(config.get("project_id"), str) or not config["project_id"]:
+        raise ValueError("Google Web OAuth client JSON must include project_id for channel management")
     origin = base.rstrip("/")
     if f"{origin}/auth/callback" not in config.get("redirect_uris", []):
         raise ValueError("OAuth callback must match remote origin")
