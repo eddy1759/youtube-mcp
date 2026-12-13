@@ -28,6 +28,7 @@ from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
 from yt_mcp.growth import derived_growth, growth_context, reach_evidence
+from yt_mcp.keywords import analyze_keyword, configured_key, keyword_data
 from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
@@ -949,6 +950,29 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                 api.owned_video(access_token(store, selected), selected, video_id)
             return reach_evidence(client, access_token(store, selected, ANALYTICS_SCOPE),
                                   selected, job_id, report_id, video_id, limit, offset)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": True})
+    def yt_keyword_research(keywords: list[str], country: str = "US", language: str = "en",
+                            kind: str = "volume", limit: int = 50) -> dict:
+        """Get licensed YouTube keyword estimates, monthly history or related suggestions; may consume provider quota."""
+        with httpx.Client(trust_env=False) as client:
+            return keyword_data(client, configured_key(), keywords, country, language, kind, limit)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": True})
+    def yt_keyword_opportunity(keyword: str, country: str = "US", language: str = "en",
+                               scoring: bool = False, channel: str | None = None) -> dict:
+        """Gather official search evidence and optional estimated volume; custom scores require approval."""
+        selected = channels.resolve(channel)
+        with httpx.Client(trust_env=False) as client:
+            data = keyword_data(client, configured_key(), [keyword], country, language)
+            rows = data["keywords"]
+            volume = rows[0]["estimated_monthly_searches"] if rows else None
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            result = analyze_keyword(api, access_token(store, selected), selected["project_id"],
+                                     keyword, country, language, volume, scoring)
+            return {**result, "volume_evidence": data}
 
     return mcp
 
