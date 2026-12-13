@@ -1,10 +1,11 @@
 """Owner-only remote OAuth using the upstream framework, never a hand-written OAuth server."""
 import json
+import logging
 import os
-
-import httpx
 from pathlib import Path
 from urllib.parse import urlsplit
+
+import httpx
 
 from fastmcp.server.auth import AuthContext
 from fastmcp.server.auth.providers.google import GoogleProvider
@@ -13,6 +14,8 @@ from fastmcp.server.middleware import AuthMiddleware
 from mcp.server.auth.provider import RegistrationError, TokenError
 
 from yt_mcp.remote_permissions import DEFAULT, allowed_tools, capabilities
+
+logger = logging.getLogger(__name__)
 
 REMOTE_TOOLS = allowed_tools(DEFAULT)
 
@@ -51,7 +54,7 @@ class OwnerGoogleProvider(GoogleProvider):
                 try:
                     await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
                 except Exception:  # noqa: BLE001 - local revocation must still complete
-                    pass
+                    logger.warning("Google token revocation failed while rejecting a revoked client")
             await self._end_grant(mapping.upstream_token_id)
             raise TokenError("invalid_grant", "This OAuth client has been revoked")
 

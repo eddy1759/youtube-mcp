@@ -16,9 +16,13 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from yt_mcp.approvals import Approvals
 from yt_mcp.channel_oauth import (
-    CHANNEL_SCOPE_OPTIONS, authorization_url, channel_status, complete_channel_link, disconnect_channel,
+    CHANNEL_SCOPE_OPTIONS,
+    authorization_url,
+    channel_status,
+    complete_channel_link,
+    disconnect_channel,
 )
-from yt_mcp.channels import Channels
+from yt_mcp.channels import ALIAS, Channels
 from yt_mcp.portal_ui import CSS, LOGO, form, hidden, page
 from yt_mcp.remote_permissions import DEFAULT
 
@@ -178,7 +182,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
         try:
             fields = await read_owner_form(request, current, {"csrf", "alias", "scope"}, {"scope"})
             alias = fields.get("alias", [""])[0].strip()
-            if not alias or len(alias) > 64 or not alias.replace("-", "a").replace("_", "a").isalnum():
+            if not ALIAS.fullmatch(alias):
                 raise ValueError("Use a lowercase channel alias containing letters, numbers, dashes or underscores")
             requested_keys = fields.get("scope", [])
             if len(requested_keys) != len(set(requested_keys)) or set(requested_keys) - CHANNEL_SCOPE_OPTIONS.keys():
@@ -210,7 +214,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
             transaction = portal.consume(
                 state, request.cookies.get(CHANNEL_LOGIN, ""), purpose="channel"
             )
-            channel = await run_in_threadpool(
+            await run_in_threadpool(
                 complete_channel_link, store, portal, config, origin, owner, code, transaction
             )
             response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
@@ -412,8 +416,12 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                     raise ValueError("Confirmation required")
                 result = await run_in_threadpool(disconnect_channel, store, target)
                 portal.audit_event("channel_disconnected", target)
-                if not result["credential_removed"]:
-                    raise ValueError("Channel detached, but OS credential cleanup needs attention")
+                if not result["credential_removed"] or result["google_revoked"] is False:
+                    warning = ("The channel is detached locally. "
+                               + ("The OS keyring did not confirm credential deletion. " if not result["credential_removed"] else "")
+                               + ("Google did not confirm provider-token revocation; review the Google account's third-party access." if result["google_revoked"] is False else ""))
+                    return html("Channel detached with a warning", '<section class="panel"><h1>Channel detached.</h1><p>'
+                                + escape(warning) + '</p><a href="/portal">Back to workspace</a></section>')
             else:
                 raise ValueError("Unsupported owner action")
         except (ValueError, KeyError, UnicodeError):

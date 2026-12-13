@@ -1,5 +1,6 @@
 """Owner-authorized browser linking and revocation of YouTube channel credentials."""
 import json
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
@@ -10,11 +11,19 @@ from google.oauth2 import id_token
 from google.oauth2.credentials import Credentials
 
 from yt_mcp.auth import (
-    ANALYTICS_SCOPE, MANAGE_SCOPE, MONETARY_SCOPE, SERVICE, SCOPE, UPLOAD_SCOPE, os_keyring,
+    ANALYTICS_SCOPE,
+    MANAGE_SCOPE,
+    MONETARY_SCOPE,
+    SCOPE,
+    SERVICE,
+    UPLOAD_SCOPE,
+    os_keyring,
 )
 from yt_mcp.channels import ALIAS, Channels
 from yt_mcp.quota import QuotaManager
 from yt_mcp.youtube import YouTubeData
+
+logger = logging.getLogger(__name__)
 
 CHANNEL_SCOPE_OPTIONS = {
     "upload": (UPLOAD_SCOPE, "Upload videos"),
@@ -113,7 +122,7 @@ def complete_channel_link(store, portal, config, origin, owner, code, transactio
         try:
             backend.delete_password(SERVICE, internal_id)
         except Exception:  # noqa: BLE001 - preserve the original registration error
-            pass
+            logger.warning("Could not clean up an orphaned OS keyring entry after channel registration failed")
         raise
     portal.audit_event("channel_connected", alias)
     return channel
