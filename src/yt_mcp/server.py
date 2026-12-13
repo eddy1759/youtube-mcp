@@ -76,7 +76,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     store.initialize()
     purge(store)
     if remote:
-        from fastmcp.types import Icon
+        from mcp.types import Icon
 
         from yt_mcp.portal import attach_portal
         from yt_mcp.portal_store import PortalStore
