@@ -10,7 +10,6 @@ import httpx
 from fastmcp.server.auth import AuthContext
 from fastmcp.server.auth.providers.google import GoogleProvider
 from fastmcp.server.middleware import AuthMiddleware
-
 from mcp.server.auth.provider import RegistrationError, TokenError
 
 from yt_mcp.remote_permissions import DEFAULT, allowed_tools, capabilities

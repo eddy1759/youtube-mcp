@@ -1,11 +1,12 @@
 import pytest
 
-from yt_mcp.remote_permissions import DEFAULT, GROUPS, assert_remote_action, allowed_tools
+from yt_mcp.remote_permissions import DEFAULT, GROUPS, allowed_tools, assert_remote_action
 
 
 def test_all_capability_groups_resolve_to_registered_tools():
     from pathlib import Path
     from tempfile import mkdtemp
+
     from yt_mcp.config import Settings
     from yt_mcp.server import create_server
 

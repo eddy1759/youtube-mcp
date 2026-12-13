@@ -59,8 +59,7 @@ def test_owner_channel_link_uses_pkce_and_os_keyring(monkeypatch, tmp_path):
     db = Store(tmp_path / "state.sqlite3")
     db.initialize()
     portal = PortalStore(db)
-    _, _, verifier, nonce = portal.begin("channel", {"alias": "main", "scopes": [UPLOAD_SCOPE]})
-    # Consume returns the same one-time transaction and metadata used by callback.
+    # Consume the one-time transaction and metadata used by the callback.
     state, browser, verifier, nonce = portal.begin("channel", {"alias": "main", "scopes": [UPLOAD_SCOPE]})
     transaction = portal.consume(state, browser, purpose="channel")
     backend = FakeBackend()
