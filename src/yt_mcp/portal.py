@@ -17,6 +17,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from yt_mcp.approvals import Approvals
 from yt_mcp.channels import Channels
 from yt_mcp.portal_ui import CSS, LOGO, form, hidden, page
+from yt_mcp.remote_permissions import DEFAULT
 
 SESSION = "__Host-yt-mcp-session"
 LOGIN = "__Host-yt-mcp-login"
@@ -144,6 +145,19 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
         cookie(response, LOGIN, "", 0)
         return response
 
+    def grant_form(client, csrf):
+        granted = set(json.loads(client["capabilities_json"])) if client["capabilities_json"] is not None else DEFAULT
+        inputs = "".join(
+            f'<label class="row"><span>{escape(capability)}</span><input type="checkbox" '
+            f'name="capability" value="{escape(capability)}"'
+            + (" checked" if capability in granted else "") + '></label>'
+            for capability in sorted(capabilities)
+        )
+        return ('<form method="post" action="/portal/grants">' + hidden("csrf", csrf)
+                + hidden("target", client["client_id"]) + inputs
+                + '<label>Type GRANTS to confirm<input name="confirm" required autocomplete="off"></label>'
+                '<button class="secondary">Update access</button></form>')
+
     @mcp.custom_route("/portal", methods=["GET"])
     async def dashboard(request):
         current = session(request)
@@ -154,6 +168,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
                                + escape(c["alias"]) + '</code></div>' for c in Channels(store).list())
         client_rows = "".join('<div class="card"><code>' + escape(c["client_id"]) + '</code><p>'
                               + ("Blocked" if c["blocked"] else "Observed MCP client") + '</p>'
+                              + ("" if c["blocked"] else grant_form(c, csrf))
                               + ("" if c["blocked"] else form("/portal/block", csrf, c["client_id"],
                                                                "Block client", "BLOCK"))
                               + '</div>' for c in portal.clients())
@@ -203,8 +218,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
         if len(data) > 8192:
             return html("Denied", "<p>Form too large.</p>", 413)
         try:
-            fields = parse_qs(data.decode(), max_num_fields=5, strict_parsing=True)
-            if any(len(v) != 1 for v in fields.values()):
+            fields = parse_qs(data.decode(), max_num_fields=32, strict_parsing=True)
+            if any(len(v) != 1 for k, v in fields.items() if k != "capability"):
                 raise ValueError("Duplicate field")
             if not hmac.compare_digest(fields.get("csrf", [""])[0], current["csrf"]):
                 raise ValueError("Invalid CSRF")
@@ -218,6 +233,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
                 raise ValueError("Confirmation required")
             if operation == "approve":
                 Approvals(store).approve(target, actor="browser_owner")
+            elif operation == "grants":
+                portal.set_grants(target, frozenset(fields.get("capability", [])), capabilities)
             else:
                 portal.block(target)
         except (ValueError, KeyError, UnicodeError):
@@ -231,6 +248,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
     @mcp.custom_route("/portal/block", methods=["POST"])
     async def block(request):
         return await action(request, "block")
+
+    @mcp.custom_route("/portal/grants", methods=["POST"])
+    async def grants(request):
+        return await action(request, "grants")
 
     @mcp.custom_route("/portal/logout", methods=["POST"])
     async def logout(request):

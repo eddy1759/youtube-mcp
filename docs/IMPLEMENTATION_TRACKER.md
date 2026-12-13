@@ -86,11 +86,11 @@ Do not expose remote HTTP before the security gate. No live YouTube changes were
 
 - [x] Brand and public setup/privacy/terms pages; native FastMCP branded consent retains security binding.
 - [x] Separate browser owner login with state, nonce, PKCE, verified Google identity and hashed expiring sessions.
-- [x] Operator-selected remote tool capabilities, owner subject enforcement, observed client denylist.
+- [x] Operator-selected capability ceiling, owner subject enforcement, per-client grants and observed client denylist.
 - [x] Browser operation review and explicit approval with same-origin/CSRF protections and audit records.
 - [x] Explicit signing key and framework-managed encrypted persistent token storage configuration.
 - [x] Exact HTTPS origin, exact registered client callback allowlist, HTTP host/origin guard, bounded requests and aggregate rate limits.
 - [x] ngrok and Cloudflare setup guides and a k6 discovery smoke-test script.
 - [ ] Live OAuth exchange/refresh/revocation, private_key_jwt/CIMD and ChatGPT/Claude interoperability; verify with actual clients.
-- [ ] Per-client OAuth scope negotiation, provider-token revocation and complete registered-client inventory; current permissions are operator-wide, with application-level client blocking.
+- [ ] Per-client OAuth scope negotiation, provider-token revocation and complete registered-client inventory; current permissions are per-client application grants under an operator-wide ceiling, with application-level client blocking.
 - [ ] Multi-user/tenant isolation, channel linking/disconnecting from portal, independent security review, comprehensive authorized k6/load tests, provider policy and data-lifecycle review.

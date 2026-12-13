@@ -52,7 +52,7 @@ Add the endpoint as a custom connector in Claude or ChatGPT (where supported by 
 Default capabilities: research:read,channel:read. Set YT_MCP_REMOTE_CAPABILITIES to a comma-separated list for additional access:
     research:read,channel:read,analytics:read,keyword:read,media:read,media:generate,videos:write,videos:publish,channel:write,workflows:read
 
-These are server-wide operator capability groups, not per-client OAuth scopes. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking still uses local CLI.
+These are application capability groups, not independently negotiated OAuth scopes. The environment sets a server-wide ceiling. Newly observed clients receive only the default read capabilities within that ceiling. In the authenticated owner portal, select the permitted capabilities for each client and type GRANTS to save. Reconnect or refresh tool discovery after changing grants. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking still uses local CLI.
 
 ## 5. Test before real use
 
