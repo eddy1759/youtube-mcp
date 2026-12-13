@@ -3,12 +3,12 @@ import json
 from starlette.testclient import TestClient
 
 from yt_mcp.approvals import Approvals
+from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.http_guard import HTTPGuard
 from yt_mcp.portal import SESSION
 from yt_mcp.portal_store import PortalStore
-from yt_mcp.channels import Channels
 from yt_mcp.server import create_server
 
 
@@ -65,7 +65,7 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
                                follow_redirects=False)
         assert accepted.status_code == 303
         assert Approvals(db).inspect(target)["status"] == "approved"
-        channel = Channels(db).add(alias="main", youtube_id="UC123", title="My channel",
+        Channels(db).add(alias="main", youtube_id="UC123", title="My channel",
                                    uploads_playlist_id="UU123", project_id="test-project")
         portal.observe_client("dashboard-client", "Claude Desktop")
         portal.record_grant("dashboard-client", "grant-dashboard")

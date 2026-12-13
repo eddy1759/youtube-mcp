@@ -3,12 +3,12 @@ import json
 import pytest
 from google.oauth2.credentials import Credentials
 
+from yt_mcp import channel_oauth
 from yt_mcp.auth import SERVICE, SCOPE, UPLOAD_SCOPE
 from yt_mcp.channel_oauth import channel_status, complete_channel_link, disconnect_channel
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Store
 from yt_mcp.portal_store import PortalStore
-from yt_mcp import channel_oauth
 
 
 class FakeBackend:
