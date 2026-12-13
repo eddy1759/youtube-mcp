@@ -2,8 +2,8 @@
 import base64
 import hashlib
 import hmac
-import logging
 import json
+import logging
 import time
 from html import escape
 from urllib.parse import parse_qs, urlencode
@@ -485,7 +485,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
             return html("Not completed", '<section class="panel"><h1>Action not completed.</h1>'
                         '<p>The request may have expired, the item may no longer be available, or confirmation failed.</p>'
                         '<a href="/portal">Return to workspace</a></section>', 400)
-        except Exception:  # noqa: BLE001 - do not expose provider, storage or credential details in the portal
+        except Exception:
             logger.exception("Owner portal action failed")
             return html("Action needs attention", '<section class="panel"><h1>Action needs attention.</h1>'
                         '<p>Local controls remain in effect where applicable. Check the server logs for the '

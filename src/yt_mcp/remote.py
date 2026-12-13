@@ -104,6 +104,7 @@ class OwnerGoogleProvider(GoogleProvider):
             registration_cleanup_failed = True
             logger.warning("OAuth client registration cleanup failed; durable client revocation remains active")
         failures = 0
+        local_cleanup_failures = 0
         for grant_id in grant_ids:
             try:
                 upstream = await self._upstream_token_store.get(key=grant_id)
