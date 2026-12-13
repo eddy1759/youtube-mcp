@@ -15,3 +15,21 @@ def test_duration_and_leave_one_out():
     assert result["videos"][0]["video_id"] == "5"
     assert result["videos"][0]["breakout_candidate"]
     assert result["videos"][0]["baseline_median"] == 12
+
+
+def test_shorts_candidates_distinct_creators(monkeypatch):
+    from yt_mcp.competitive import viral_shorts
+
+    def video(i, channel, duration, views):
+        return {"id": i, "snippet": {"channelId": channel}, "contentDetails": {"duration": duration},
+                "statistics": {"viewCount": views}}
+
+    monkeypatch.setattr("yt_mcp.competitive.search_topics", lambda *a, **k: {
+        "videos": [video("a", "c1", "PT30S", "100000"), video("b", "c1", "PT25S", "90000"),
+                   video("c", "c2", "PT3M1S", "80000"), video("d", "c3", "PT1M", "70000")],
+        "next_page_token": "next",
+    })
+    result = viral_shorts(None, "t", "AI", verified_ids=["d"])
+    assert [r["video_id"] for r in result["videos"]] == ["a", "d"]
+    assert result["videos"][0]["format_status"] == "SHORT_CANDIDATE"
+    assert result["videos"][1]["format_status"] == "USER_VERIFIED_SHORT"
