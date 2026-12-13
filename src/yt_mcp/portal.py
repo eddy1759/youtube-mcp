@@ -8,6 +8,7 @@ from html import escape
 from urllib.parse import parse_qs, urlencode
 
 import httpx
+from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
 from starlette.concurrency import run_in_threadpool
@@ -133,7 +134,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
                 raise ValueError("Missing login parameters")
             transaction = portal.consume(state, request.cookies.get(LOGIN, ""))
             await run_in_threadpool(verify_google, config, origin, code, transaction, owner)
-        except (ValueError, httpx.HTTPError, RuntimeError, KeyError):
+        except (ValueError, httpx.HTTPError, GoogleAuthError, RuntimeError, KeyError):
             return html("Access denied", '<section class="panel narrow"><h1>Connection not authorized.</h1>'
                         '<p>Use the designated owner account and start a fresh sign-in.</p>'
                         '<a class="button" href="/portal">Try again</a></section>', 403)

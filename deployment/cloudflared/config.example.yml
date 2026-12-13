@@ -1,0 +1,7 @@
+# Replace with your named tunnel, credentials file and actual hostname.
+tunnel: YOUR_TUNNEL_UUID
+credentials-file: /absolute/path/to/tunnel-credentials.json
+ingress:
+  - hostname: mcp.example.com
+    service: http://127.0.0.1:8000
+  - service: http_status:404

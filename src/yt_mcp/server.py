@@ -1083,7 +1083,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     from yt_mcp.remote import remote_config
 
     origin = remote_config()[0]
-    app = HTTPGuard(mcp.http_app(path="/mcp", transport="http", stateless_http=True), origin)
+    app = HTTPGuard(mcp.http_app(path="/mcp", transport="http", stateless_http=True,
+                                 allowed_hosts=[origin.removeprefix("https://")],
+                                 allowed_origins=[origin]), origin)
     uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False)
 
 

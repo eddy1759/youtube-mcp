@@ -30,7 +30,9 @@ class PortalStore:
 
     def block(self, client):
         with self.store.transaction() as conn:
-            conn.execute("UPDATE remote_clients SET blocked=1 WHERE client_id=?", (client,))
+            result = conn.execute("UPDATE remote_clients SET blocked=1 WHERE client_id=?", (client,))
+            if not result.rowcount:
+                raise ValueError("Unknown client")
             self.audit(conn, "block_client", client)
 
     @staticmethod
