@@ -61,14 +61,15 @@ Development preview. A checked item means source implementation exists; it does 
 ## Phase 5 — remote access
 
 - [x] Experimental opt-in Streamable HTTP with Google OAuth proxy and owner subject.
-- [x] Remote read-tool allowlist; local files and writes restricted.
+- [x] Explicit remote tool allowlist; local filesystem operations remain local-only and remote provider writes are staged for exact owner approval.
 - [x] HTTP host/origin validation, request bounds, aggregate rate limits, PKCE owner sessions and FastMCP encrypted OAuth persistence configuration.
 - [x] Verified downstream client identity binding, owner subject enforcement, per-client grants and remote action-level restrictions.
 - [x] Per-client temporary block/unblock and permanent revocation: DCR registration deletion, tracked downstream FastMCP grant termination and durable client tombstones. Google upstream app grants are intentionally not revoked per client because they may be shared by other downstream clients.
 - [x] Browser channel linking with PKCE, verified owner identity, scope selection, a separate Google OAuth client and OS-keyring refresh-token storage.
 - [x] Portal channel default selection, reauthorization and disconnect with unresolved-job/approval guard and OS-keyring cleanup. Google app-level consent is intentionally retained because it may be shared by other channels.
 - [x] Owner session inventory/revoke-all and security audit activity.
-- [ ] Live Google OAuth/token refresh/provider revocation and channel linking/disconnecting tests.
+- [ ] Live Google OAuth/token refresh and channel linking/disconnecting tests.
+- [ ] Owner-facing Brand Account picker when one Google identity returns multiple YouTube channels; current discovery requires exactly one channel per authorization.
 - [ ] Actual ChatGPT/Claude CIMD/DCR/private_key_jwt interoperability and account eligibility.
 - [ ] Independent security review, authenticated load/fault-injection tests and production tunnel verification.
 - [ ] OAuth protocol scopes per client and multi-tenant isolation; current per-client capabilities are enforced at the application tool boundary.
