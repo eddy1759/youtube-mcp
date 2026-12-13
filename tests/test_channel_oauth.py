@@ -4,7 +4,7 @@ import pytest
 from google.oauth2.credentials import Credentials
 
 from yt_mcp import channel_oauth
-from yt_mcp.auth import SERVICE, SCOPE, UPLOAD_SCOPE
+from yt_mcp.auth import SCOPE, SERVICE, UPLOAD_SCOPE
 from yt_mcp.channel_oauth import channel_status, complete_channel_link, disconnect_channel
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Store
@@ -60,7 +60,7 @@ def test_owner_channel_link_uses_pkce_and_os_keyring(monkeypatch, tmp_path):
     db.initialize()
     portal = PortalStore(db)
     # Consume the one-time transaction and metadata used by the callback.
-    state, browser, _verifier, nonce = portal.begin("channel", {"alias": "main", "scopes": [UPLOAD_SCOPE]})
+    state, browser, _verifier, _nonce = portal.begin("channel", {"alias": "main", "scopes": [UPLOAD_SCOPE]})
     transaction = portal.consume(state, browser, purpose="channel")
     backend = FakeBackend()
     monkeypatch.setattr(channel_oauth, "os_keyring", lambda: backend)
