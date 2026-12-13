@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import httpx
 from fastmcp.server.auth import AuthContext
 from fastmcp.server.auth.providers.google import GoogleProvider
 from fastmcp.server.middleware import AuthMiddleware
@@ -51,12 +50,6 @@ class OwnerGoogleProvider(GoogleProvider):
         if not self.registry.record_grant(
             client_id, mapping.upstream_token_id, getattr(client, "client_name", None)
         ):
-            upstream = await self._upstream_token_store.get(key=mapping.upstream_token_id)
-            if upstream:
-                try:
-                    await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
-                except Exception:  # noqa: BLE001 - local revocation must still complete
-                    logger.warning("Google token revocation failed while rejecting a revoked client")
             await self._end_grant(mapping.upstream_token_id)
             raise TokenError("invalid_grant", "This OAuth client has been revoked")
 
@@ -76,21 +69,6 @@ class OwnerGoogleProvider(GoogleProvider):
         await self._record_client_grant(client, token)
         return token
 
-    async def _revoke_upstream(self, upstream_token):
-        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
-            response = await client.post(
-                "https://oauth2.googleapis.com/revoke", data={"token": upstream_token}
-            )
-        if response.status_code == 200:
-            return
-        if response.status_code == 400:
-            try:
-                if response.json().get("error") == "invalid_token":
-                    return
-            except ValueError:
-                pass
-        response.raise_for_status()
-
     async def revoke_registered_client(self, client_id):
         if not self.registry:
             raise RuntimeError("Client registry is unavailable")
@@ -103,16 +81,11 @@ class OwnerGoogleProvider(GoogleProvider):
         except Exception:  # noqa: BLE001 - the durable registry denial remains authoritative
             registration_cleanup_failed = True
             logger.warning("OAuth client registration cleanup failed; durable client revocation remains active")
-        failures = 0
         local_cleanup_failures = 0
         for grant_id in grant_ids:
             try:
-                upstream = await self._upstream_token_store.get(key=grant_id)
-                if upstream:
-                    try:
-                        await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
-                    except Exception:  # noqa: BLE001 - local invalidation is mandatory if Google is unavailable
-                        failures += 1
+                # End only this downstream FastMCP grant. Google credentials may be
+                # shared by other clients using the same upstream OAuth application.
                 await self._end_grant(grant_id)
             except Exception:  # noqa: BLE001 - the client is still denied by the durable middleware gate
                 local_cleanup_failures += 1
@@ -123,7 +96,6 @@ class OwnerGoogleProvider(GoogleProvider):
             "client_id": client_id,
             "locally_revoked": True,
             "revoked_grants": len(grant_ids),
-            "upstream_revocation_failures": failures,
             "registration_cleanup_failed": registration_cleanup_failed,
             "local_grant_cleanup_failures": local_cleanup_failures,
             "requires_reauthorization": True,
