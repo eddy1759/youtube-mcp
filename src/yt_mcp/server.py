@@ -80,16 +80,17 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
 
         from yt_mcp.portal import attach_portal
         from yt_mcp.portal_store import PortalStore
-        from yt_mcp.remote import remote_config, remote_options
+        from yt_mcp.remote import remote_channel_config, remote_config, remote_options
         from yt_mcp.remote_permissions import assert_remote_action, capabilities
 
         origin, subject, config, _ = remote_config()
+        channel_config = remote_channel_config()
         portal = PortalStore(store)
         auth_options = remote_options(portal)
         mcp = FastMCP("YouTube MCP", website_url=origin,
                       icons=[Icon(src=origin + "/portal/logo.svg", mimeType="image/svg+xml")],
                       **auth_options)
-        attach_portal(mcp, store, portal, origin, subject, config,
+        attach_portal(mcp, store, portal, origin, subject, config, channel_config,
                       capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")),
                       auth_provider=auth_options["auth"])
     else:

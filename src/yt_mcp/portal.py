@@ -70,7 +70,7 @@ def verify_google(config, origin, code, login, owner):
         raise ValueError("Account not authorized")
 
 
-def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_provider=None):
+def attach_portal(mcp, store, portal, origin, owner, config, channel_config, capabilities, auth_provider=None):
     def session(request):
         return portal.get(request.cookies.get(SESSION), owner)
 
@@ -199,7 +199,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                 "channel", {"alias": alias, "scopes": scopes}
             )
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-            target = authorization_url(config, origin, state, nonce, challenge, scopes)
+            target = authorization_url(channel_config, origin, state, nonce, challenge, scopes)
             response = RedirectResponse(target, 303, headers={"Cache-Control": "no-store",
                                                                "Referrer-Policy": "no-referrer"})
             cookie(response, CHANNEL_LOGIN, browser, 300)
@@ -252,7 +252,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                 state, request.cookies.get(CHANNEL_LOGIN, ""), purpose="channel"
             )
             await run_in_threadpool(
-                complete_channel_link, store, portal, config, origin, owner, code, transaction
+                complete_channel_link, store, portal, channel_config, origin, owner, code, transaction
             )
             response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
             clear_cookie(response, CHANNEL_LOGIN)

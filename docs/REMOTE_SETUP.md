@@ -12,11 +12,21 @@ Use the exact assigned HTTPS domain. Prefer a stable development domain; changin
 
 ## 2. Google OAuth
 
-Keep the existing Desktop OAuth client for local CLI channel linking and the one-time owner-subject bootstrap. Create a separate Web application OAuth client for remote MCP authentication, portal login and browser-based channel linking. The Web client JSON must include its `project_id`. Register both exact URLs under authorized redirect URIs:
+Keep the existing Desktop OAuth client for local CLI channel linking and the one-time owner-subject bootstrap. Create two separate Web application OAuth clients:
+1. **Remote identity client:** used by FastMCP and the owner portal sign-in. Register `/auth/callback` and `/portal/callback`.
+2. **YouTube channel client:** used only for channel linking/reauthorization and YouTube refresh tokens. Register `/portal/channel/callback`. Its JSON must include `project_id`.
+
+Use separate client IDs and secrets. This separation is important: revoking a channel's Google token must not revoke the owner's MCP identity-provider grant. Register these exact redirect URIs:
 
     https://YOUR_NGROK_DOMAIN/auth/callback
     https://YOUR_NGROK_DOMAIN/portal/callback
     https://YOUR_NGROK_DOMAIN/portal/channel/callback
+
+Set both OAuth JSON paths outside the repository:
+```powershell
+$env:YT_MCP_REMOTE_CLIENT_SECRETS = "C:\Secrets\owner-web-client.json"
+$env:YT_MCP_REMOTE_CHANNEL_CLIENT_SECRETS = "C:\Secrets\youtube-channel-web-client.json"
+```
 
 Configure the Google consent screen, test user and app identity. Enable YouTube Data API v3 and YouTube Analytics API as needed, and configure the requested YouTube scopes on the consent screen. The MCP client callback URLs are separate and must not be added as Google upstream redirect URIs. Download the Web JSON outside the repo. Obtain the verified owner subject using the Desktop JSON:
 
@@ -31,7 +41,8 @@ PowerShell example. Replace all placeholders with actual values. Keep the signin
     $env:YT_MCP_ENABLE_REMOTE = "1"
     $env:YT_MCP_REMOTE_BASE_URL = "https://YOUR_NGROK_DOMAIN"
     $env:YT_MCP_REMOTE_OWNER_SUB = "YOUR_VERIFIED_SUBJECT"
-    $env:YT_MCP_REMOTE_CLIENT_SECRETS = "C:\Secrets\web-client.json"
+    $env:YT_MCP_REMOTE_CLIENT_SECRETS = "C:\Secrets\owner-web-client.json"
+    $env:YT_MCP_REMOTE_CHANNEL_CLIENT_SECRETS = "C:\Secrets\youtube-channel-web-client.json"
     $env:YT_MCP_REMOTE_SIGNING_KEY = "YOUR_PERSISTENT_RANDOM_SECRET"
     $env:YT_MCP_REMOTE_REDIRECT_URIS = "https://claude.ai/api/mcp/auth_callback,EXACT_CHATGPT_CALLBACK"
     uv run yt-mcp-server --transport streamable-http --port 8000
@@ -69,7 +80,7 @@ These are application capability groups, not independently negotiated OAuth scop
 - Confirm anonymous POST /mcp returns 401 with WWW-Authenticate; wrong Host or Origin returns 403.
 - Test allowed and disallowed redirect URIs, wrong owner, expired state, replay, PKCE failure, token refresh and reconnect after restart.
 - Test client block/unblock, permanent revocation of all tracked grants, owner-session revocation, per-client capabilities, portal CSRF, approval expiry and job idempotency. Verify comment moderation/deletion, playlist deletion/removal, caption deletion and watermark removal are rejected remotely.
-- Connect a test YouTube channel in the portal. Verify the selected account is the configured owner, only requested scopes are granted, refresh credentials are written to the OS keyring, default-channel selection works, and disconnect revokes/deletes credentials.
+- Connect a test YouTube channel using the separate channel-linking OAuth client in the portal. Verify the selected account is the configured owner, only requested scopes are granted, refresh credentials are written to the OS keyring, default-channel selection works, and disconnect revokes/deletes credentials.
 - Verify channel disconnection is refused while unresolved approvals/jobs reference the channel.
 - Use a test channel, first read-only. Only then test a private upload.
 - Start worker separately: uv run yt-mcp-worker.

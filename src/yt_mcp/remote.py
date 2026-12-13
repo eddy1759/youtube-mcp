@@ -184,15 +184,11 @@ def remote_config():
     config = json.loads(Path(path).read_text(encoding="utf-8")).get("web", {})
     if not config.get("client_id") or not config.get("client_secret"):
         raise ValueError("A Google Web OAuth client is required, not a desktop client")
-    if not isinstance(config.get("project_id"), str) or not config["project_id"]:
-        raise ValueError("Google Web OAuth client JSON must include project_id for channel management")
     origin = base.rstrip("/")
     if f"{origin}/auth/callback" not in config.get("redirect_uris", []):
         raise ValueError("OAuth callback must match remote origin")
     if f"{origin}/portal/callback" not in config.get("redirect_uris", []):
         raise ValueError("Register the separate portal callback")
-    if f"{origin}/portal/channel/callback" not in config.get("redirect_uris", []):
-        raise ValueError("Register the channel authorization callback")
     redirects = [x.strip() for x in os.environ.get("YT_MCP_REMOTE_REDIRECT_URIS", "").split(",") if x.strip()]
     if not redirects:
         raise ValueError("Set exact MCP client redirect URIs")
@@ -221,3 +217,25 @@ def remote_options(registry=None):
     )
     return {"auth": auth, "middleware": [AuthMiddleware(auth=owner_check(
         subject, allowed_tools(selected), registry, selected))]}
+
+
+def remote_channel_config():
+    """Load a separate Google Web OAuth client for YouTube channel tokens.
+
+    Keeping channel credentials on a distinct Google OAuth client prevents channel
+    disconnect/revocation from invalidating the MCP owner's identity-provider grant.
+    """
+    origin, _, owner_config, _ = remote_config()
+    path = os.environ.get("YT_MCP_REMOTE_CHANNEL_CLIENT_SECRETS", "")
+    if not path or not Path(path).is_absolute():
+        raise ValueError("Set an absolute path to a separate Google Web OAuth client for channel linking")
+    config = json.loads(Path(path).read_text(encoding="utf-8")).get("web", {})
+    if not config.get("client_id") or not config.get("client_secret"):
+        raise ValueError("A separate Google Web OAuth client is required for YouTube channel linking")
+    if config["client_id"] == owner_config["client_id"]:
+        raise ValueError("Use a different Google OAuth client for YouTube channel credentials")
+    if not isinstance(config.get("project_id"), str) or not config["project_id"]:
+        raise ValueError("Channel-linking Web OAuth JSON must include project_id")
+    if f"{origin}/portal/channel/callback" not in config.get("redirect_uris", []):
+        raise ValueError("Register the exact channel-linking callback URI")
+    return config

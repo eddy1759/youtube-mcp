@@ -15,11 +15,16 @@ from yt_mcp.server import create_server
 def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
     origin = "https://demo.example"
     config = tmp_path / "web.json"
-    config.write_text(json.dumps({"web": {"client_id": "test.apps.googleusercontent.com",
-        "client_secret": "test-secret", "project_id": "test-project", "redirect_uris": [origin + "/auth/callback",
-                                                        origin + "/portal/callback", origin + "/portal/channel/callback"]}}))
+    config.write_text(json.dumps({"web": {"client_id": "owner.apps.googleusercontent.com",
+        "client_secret": "owner-secret", "redirect_uris": [origin + "/auth/callback",
+                                                        origin + "/portal/callback"]}}))
+    channel_config = tmp_path / "channel-web.json"
+    channel_config.write_text(json.dumps({"web": {"client_id": "youtube.apps.googleusercontent.com",
+        "client_secret": "youtube-secret", "project_id": "test-project",
+        "redirect_uris": [origin + "/portal/channel/callback"]}}))
     for key, value in {"YT_MCP_ENABLE_REMOTE": "1", "YT_MCP_REMOTE_BASE_URL": origin,
                        "YT_MCP_REMOTE_OWNER_SUB": "123", "YT_MCP_REMOTE_CLIENT_SECRETS": str(config),
+                       "YT_MCP_REMOTE_CHANNEL_CLIENT_SECRETS": str(channel_config),
                        "YT_MCP_REMOTE_SIGNING_KEY": "test-key-" + "x"*50,
                        "YT_MCP_REMOTE_REDIRECT_URIS": "https://claude.ai/api/mcp/auth_callback"}.items():
         monkeypatch.setenv(key, value)
