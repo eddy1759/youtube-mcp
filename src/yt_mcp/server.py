@@ -24,6 +24,7 @@ from yt_mcp.community import (
     playlist_payload,
     playlist_snapshot,
 )
+from yt_mcp.competitive import audit, gated_outliers, viral_shorts
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
@@ -973,6 +974,40 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             result = analyze_keyword(api, access_token(store, selected), selected["project_id"],
                                      keyword, country, language, volume, scoring)
             return {**result, "volume_evidence": data}
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_competitor_audit(identity: str, pages: int = 1, channel: str | None = None) -> dict:
+        """Audit public uploads and profile by channel ID or handle."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            return audit(YouTubeData(QuotaManager(store, selected["project_id"]), client),
+                         access_token(store, selected), identity, pages)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_competitor_outliers(identity: str, format_label: str, verified_video_ids: list[str],
+                               pages: int = 3, channel: str | None = None) -> dict:
+        """Policy-gated comparison of public, age-band and format-matched competitor videos."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            return gated_outliers(YouTubeData(QuotaManager(store, selected["project_id"]), client),
+                                  access_token(store, selected), selected["project_id"], identity,
+                                  pages, format_label, verified_video_ids)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_find_viral_shorts(query: str, days: int = 30, min_views: int = 10000,
+                             limit: int = 20, region: str | None = None,
+                             language: str | None = None, page_token: str | None = None,
+                             verified_video_ids: list[str] | None = None,
+                             channel: str | None = None) -> dict:
+        """Find high-view short-duration candidates from distinct channels, with explicit format uncertainty."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            return viral_shorts(YouTubeData(QuotaManager(store, selected["project_id"]), client),
+                                access_token(store, selected), query, days, min_views, limit,
+                                region, language, page_token, verified_video_ids)
 
     return mcp
 
