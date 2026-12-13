@@ -21,6 +21,9 @@ def test_one_time_browser_binding_and_client_block(tmp_path):
     assert portal.get(token, "456") is None
     portal.logout(token)
     assert portal.get(token, "123") is None
+    events = [event["event"] for event in portal.audit_events(10)]
+    assert "owner_session_created" in events
+    assert "owner_session_revoked" in events
     assert portal.allow_client("client-a")
     portal.block("client-a")
     assert not portal.allow_client("client-a")
@@ -35,6 +38,8 @@ def test_new_client_has_no_write_access_until_owner_grants(tmp_path):
     assert portal.allow_client("c", "yt_research_topic", ceiling)
     assert not portal.allow_client("c", "yt_prepare_publish_workflow", ceiling)
     portal.set_grants("c", frozenset({"videos:publish"}), ceiling)
+    grant_event = next(event for event in portal.audit_events(10) if event["event"] == "set_client_grants")
+    assert grant_event["target"] == "c|videos:publish"
     assert portal.allow_client("c", "yt_prepare_publish_workflow", ceiling)
     assert not portal.allow_client("c", "yt_prepare_publish_workflow", frozenset({"research:read"}))
     with pytest.raises(ValueError):
