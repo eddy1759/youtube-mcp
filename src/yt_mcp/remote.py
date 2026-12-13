@@ -6,7 +6,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-
 from fastmcp.server.auth import AuthContext
 from fastmcp.server.auth.providers.google import GoogleProvider
 from fastmcp.server.middleware import AuthMiddleware
