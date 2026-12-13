@@ -166,7 +166,7 @@ def channel_status(store, channel):
 
 
 def disconnect_channel(store, alias):
-    """Remove channel access locally and ask Google to revoke its refresh grant."""
+    """Detach a channel and delete its local credential without revoking shared Google consent."""
     channel = Channels(store).resolve(alias)
     backend = os_keyring()
     with credential_lock(store, channel["id"]):
@@ -174,41 +174,18 @@ def disconnect_channel(store, alias):
         if current["id"] != channel["id"]:
             raise ValueError("CHANNEL_CHANGED_DURING_DISCONNECT")
         raw = backend.get_password(SERVICE, channel["id"])
-        try:
-            credential = Credentials.from_authorized_user_info(json.loads(raw)) if raw else None
-        except (ValueError, TypeError, KeyError):
-            credential = None
-
-        # Keep the credential lock through registry removal, upstream revocation and
-        # keyring deletion so an already-resolved tool cannot refresh/use the token
-        # in the gap between detaching the channel and removing its credential.
         removed = Channels(store).remove(alias)
-        provider_revoked = False if raw and credential is None else None
-        if credential:
-            token = credential.refresh_token or credential.token
-            if token:
-                try:
-                    with httpx.Client(timeout=10, trust_env=False, follow_redirects=False) as client:
-                        response = client.post("https://oauth2.googleapis.com/revoke", data={"token": token})
-                    provider_revoked = response.status_code == 200
-                    if response.status_code == 400:
-                        try:
-                            provider_revoked = response.json().get("error") == "invalid_token"
-                        except ValueError:
-                            provider_revoked = False
-                except httpx.HTTPError:
-                    provider_revoked = False
         credential_removed = True
         if raw:
             try:
                 backend.delete_password(SERVICE, channel["id"])
-            except Exception:  # noqa: BLE001 - channel is detached even if the OS keyring reports cleanup failure
+            except Exception:  # noqa: BLE001 - report local vault cleanup failure
                 credential_removed = False
     return {
         "alias": removed["alias"],
         "youtube_id": removed["youtube_id"],
         "credential_removed": credential_removed,
-        "google_revoked": provider_revoked,
-        "note": None if credential_removed and provider_revoked is not False
-        else "Local channel access is detached; inspect OS keyring cleanup or Google revocation status.",
+        "google_revoked": None,
+        "note": None if credential_removed else
+        "The channel is detached, but the OS keyring did not confirm credential deletion.",
     }
