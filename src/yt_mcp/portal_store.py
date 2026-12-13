@@ -18,6 +18,8 @@ class PortalStore:
     def observe_client(self, client, client_name=None):
         if not isinstance(client, str) or not 1 <= len(client) <= 2048:
             raise ValueError("Invalid OAuth client identifier")
+        if client_name is not None and not isinstance(client_name, str):
+            client_name = None
         now = time.time()
         with self.store.transaction() as conn:
             existed = conn.execute(
@@ -87,11 +89,12 @@ class PortalStore:
                 "client_name=COALESCE(excluded.client_name,remote_clients.client_name)",
                 (client, now, now, (client_name or "")[:200] or None, now),
             )
-            conn.execute(
+            inserted = conn.execute(
                 "INSERT OR IGNORE INTO remote_client_grants(client_id,grant_id,created_at) VALUES (?,?,?)",
                 (client, grant_id, now),
             )
-            self.audit(conn, "client_authorized", client)
+            if inserted.rowcount:
+                self.audit(conn, "client_authorized", client)
             return True
 
     def set_grants(self, client, selected, ceiling):
@@ -105,7 +108,7 @@ class PortalStore:
             )
             if not result.rowcount:
                 raise ValueError("Unknown, blocked or revoked client")
-            self.audit(conn, "set_client_grants", client)
+            self.audit(conn, "set_client_grants", client + "|" + ",".join(sorted(selected)))
 
     def clients(self):
         with self.store.connection() as conn:
@@ -232,6 +235,7 @@ class PortalStore:
                 "VALUES (?,?,?,?,?,?)",
                 (hashed(token), csrf, subject, now+1800, now, now),
             )
+            self.audit(conn, "owner_session_created", subject)
         return token
 
     def get(self, token, subject):
@@ -269,4 +273,9 @@ class PortalStore:
         if not token:
             return
         with self.store.transaction() as conn:
+            row = conn.execute(
+                "SELECT subject FROM portal_sessions WHERE token_hash=?", (hashed(token),)
+            ).fetchone()
             conn.execute("DELETE FROM portal_sessions WHERE token_hash=?", (hashed(token),))
+            if row:
+                self.audit(conn, "owner_session_revoked", row["subject"])
