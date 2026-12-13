@@ -373,9 +373,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                     + ("".join(channel_rows) or '<p>No channels connected yet.</p>') + channel_connect_form
                     + '</section><section class="panel"><h2>Pending approvals</h2>'
                     + (approvals or '<p>No pending requests.</p>') + '</section>'
-                    + '<section class="panel"><h2>AI client access</h2><p>Permanent revocation ends local OAuth grants, '
-                    'attempts Google token revocation and requires the client to authorize again. Temporary blocking '
-                    'can be reversed.</p>' + ("".join(client_cards) or '<p>No registered clients yet.</p>')
+                    + '<section class="panel"><h2>AI client access</h2><p>Permanent revocation ends downstream FastMCP grants, '
+                    'removes dynamic client registration and requires the client to authorize again. It deliberately '
+                    'does not revoke the shared Google app grant, which could disrupt other AI clients using the same OAuth application. '
+                    'Temporary blocking can be reversed.</p>' + ("".join(client_cards) or '<p>No registered clients yet.</p>')
                     + '</section><section class="panel"><h2>Browser sessions</h2><p>'
                     + str(len(active_sessions)) + ' active owner sessions. Sessions expire after 30 minutes.</p>'
                     + '<form method="post" action="/portal/sessions/revoke">' + hidden("csrf", csrf)

@@ -106,7 +106,7 @@ def test_channel_link_rejects_non_owner_and_does_not_store_credentials(monkeypat
     assert backend.values == {}
 
 
-def test_disconnect_revokes_google_token_and_reassigns_default(monkeypatch, tmp_path):
+def test_disconnect_removes_local_credentials_and_reassigns_default(monkeypatch, tmp_path):
     db = Store(tmp_path / "state.sqlite3")
     db.initialize()
     registry = Channels(db)
@@ -119,10 +119,9 @@ def test_disconnect_revokes_google_token_and_reassigns_default(monkeypatch, tmp_
                                client_id="web-client", client_secret="secret", scopes=[SCOPE])
     backend.set_password(SERVICE, first["id"], credentials.to_json())
     monkeypatch.setattr(channel_oauth, "os_keyring", lambda: backend)
-    monkeypatch.setattr(channel_oauth.httpx, "Client", FakeHTTPClient)
     result = disconnect_channel(db, "first")
     assert result["credential_removed"] is True
-    assert result["google_revoked"] is True
+    assert result["google_revoked"] is None
     assert backend.get_password(SERVICE, first["id"]) is None
     remaining = registry.list()
     assert len(remaining) == 1
