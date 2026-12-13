@@ -11,6 +11,10 @@ from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.downloads import import_url
+from yt_mcp.keywords import SERVICE
+from yt_mcp.publish_controls import control_workflow
+from yt_mcp.publish_steps import workflow_progress
+from yt_mcp.tracking import list_watch, unwatch, watch
 from yt_mcp.transcription import KEY_SERVICE
 
 
@@ -47,13 +51,54 @@ def main() -> None:
     trans_actions = transcription.add_subparsers(dest="action", required=True)
     trans_actions.add_parser("set-key")
     trans_actions.add_parser("cleanup-list")
+    publishing = groups.add_parser("publishing")
+    pub_actions = publishing.add_subparsers(dest="action", required=True)
+    for action in ("status", "pause", "resume", "cancel", "retry"):
+        command = pub_actions.add_parser(action)
+        command.add_argument("job_id")
+    keywords = groups.add_parser("keywords")
+    keywords.add_argument("action", choices=("set-key", "remove-key"))
+    tracking = groups.add_parser("competitors")
+    track_actions = tracking.add_subparsers(dest="action", required=True)
+    for action in ("watch", "unwatch", "list"):
+        command = track_actions.add_parser(action)
+        command.add_argument("--channel")
+        if action != "list":
+            command.add_argument("target_id")
+        if action == "watch":
+            command.add_argument("--retention-days", type=int, default=30)
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
     registry = Channels(store)
-    if args.group == "transcription":
+    if args.group == "keywords":
+        vault = os_keyring()
+        if args.action == "set-key":
+            key = getpass("Keyword Tool API key: ").strip()
+            if not key:
+                parser.error("API key is required")
+            vault.set_password(SERVICE, "api-key", key)
+        elif vault.get_password(SERVICE, "api-key"):
+            vault.delete_password(SERVICE, "api-key")
+        result = {"status": "configured" if args.action == "set-key" else "removed"}
+    elif args.group == "competitors":
+        owner = registry.resolve(args.channel)
+        if args.action == "watch":
+            result = watch(store, owner, args.target_id, args.retention_days)
+        elif args.action == "unwatch":
+            result = unwatch(store, owner, args.target_id)
+        else:
+            result = list_watch(store, owner)
+    elif args.group == "publishing":
+        result = workflow_progress(store, args.job_id)
+        if args.action != "status":
+            print(json.dumps(result, indent=2))
+            if input(f"Type {args.action.upper()} to confirm: ") != args.action.upper():
+                parser.exit(1, "Not confirmed\n")
+            result = control_workflow(store, args.job_id, args.action)
+    elif args.group == "transcription":
         if args.action == "set-key":
             key = getpass("Gemini API key: ").strip()
             if not key:

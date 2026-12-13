@@ -122,3 +122,8 @@ See [research, Shorts and branding guide](docs/RESEARCH_SHORTS_BRANDING.md) for 
 ## Known gaps
 
 A unified publishing saga, complete job cancellation/retry, advanced thumbnail design and continuous multi-subject tracking, local Whisper, full credential revocation and API data retention, arbitrary analytics queries, custom derived metrics/live experiments, persistent recurring workflows, dependency lockfile, full performance/security tests, and real remote client interoperability are unfinished. The HTTP endpoint remains opt-in and read-only. No general-purpose LLM API is needed.
+
+
+## Unified publishing, faceless video production and growth intelligence
+
+See [automation workflow guide](docs/AUTOMATION_WORKFLOWS.md) for tool inputs, setup, safe retries, local voice configuration and growth-policy approval requirements. No live publication or Google account mutation is performed by the test suite.

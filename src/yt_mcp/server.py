@@ -24,9 +24,12 @@ from yt_mcp.community import (
     playlist_payload,
     playlist_snapshot,
 )
+from yt_mcp.competitive import audit, gated_outliers, viral_shorts
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
+from yt_mcp.growth import derived_growth, growth_context, reach_evidence, require_policy
+from yt_mcp.keywords import analyze_keyword, configured_key, keyword_data, phrase
 from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
@@ -40,6 +43,10 @@ from yt_mcp.media_writes import (
 )
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding
+from yt_mcp.narration import narration_payload
+from yt_mcp.production import prepare_production
+from yt_mcp.publish_steps import workflow_progress
+from yt_mcp.publish_workflow import prepare_plan
 from yt_mcp.quota import QuotaManager
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
@@ -50,8 +57,12 @@ from yt_mcp.research import (
     search_channels,
     search_topics,
 )
+from yt_mcp.seo import draft_audit, title_variants
 from yt_mcp.shorts import VIDEO_SUFFIXES, candidate_context, probe, validate_segment
+from yt_mcp.storyboard import prepare_storyboard
 from yt_mcp.templates import Templates
+from yt_mcp.thumbnail_design import design_thumbnail
+from yt_mcp.tracking import history, list_watch, purge
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
@@ -62,6 +73,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
+    purge(store)
     if remote:
         from yt_mcp.remote import remote_options
 
@@ -833,6 +845,198 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             **channel_binding(selected), "part": "status", "before": before,
             "after": {"selfDeclaredMadeForKids": made_for_kids},
         })
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_prepare_publish_workflow(asset_id: str, title: str, description: str, tags: list[str],
+                                    category_id: str, made_for_kids: bool,
+                                    contains_synthetic_media: bool, idempotency_key: str,
+                                    channel: str | None = None, privacy: str = "private",
+                                    publish_at: datetime | None = None,
+                                    thumbnail_asset_id: str | None = None,
+                                    captions: list[dict[str, str]] | None = None,
+                                    playlist_ids: list[str] | None = None) -> dict:
+        """Prepare one approved private-first publishing workflow with visibility last."""
+        selected = channels.resolve(channel)
+        payload = prepare_plan(assets, selected, asset_id=asset_id, title=title,
+                               description=description, tags=tags, category_id=category_id,
+                               made_for_kids=made_for_kids, synthetic=contains_synthetic_media,
+                               privacy=privacy, publish_at=publish_at,
+                               thumbnail_asset_id=thumbnail_asset_id, captions=captions or [],
+                               playlist_ids=playlist_ids or [])
+        return Approvals(store).prepare("publish_workflow", idempotency_key, payload)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_publish_workflow_status(job_id: str) -> dict:
+        """Read upload and post-upload checkpoints, including ambiguous steps."""
+        return workflow_progress(store, job_id)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_render_production(title: str, scenes: list[dict], idempotency_key: str,
+                             rights_confirmed: bool, aspect: str = "landscape",
+                             music_asset_id: str | None = None, music_volume: float = 0.12,
+                             caption_asset_id: str | None = None) -> dict:
+        """Render a host-authored documentary storyboard from licensed registered assets."""
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        p = prepare_production(assets, title, scenes, aspect, music_asset_id,
+                               music_volume, caption_asset_id, rights_confirmed)
+        job = store.enqueue("production", idempotency_key, p)
+        return {"job_id": job, "status": store.get(job)["status"],
+                "planned_duration_seconds": p["duration_seconds"]}
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_generate_narration(text: str, idempotency_key: str, rights_confirmed: bool) -> dict:
+        """Queue offline narration with the owner-installed Piper voice; no cloud AI call."""
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        payload = narration_payload(text, rights_confirmed)
+        job = store.enqueue("narration", idempotency_key, payload)
+        return {"job_id": job, "status": store.get(job)["status"]}
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_growth_context(start_date: date, end_date: date, channel: str | None = None,
+                          video_id: str | None = None) -> dict:
+        """Gather owned-video or channel performance evidence, prior period and retention context."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return growth_context(api, access_token(store, selected),
+                                  access_token(store, selected, ANALYTICS_SCOPE),
+                                  selected, start_date, end_date, video_id)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_compare_growth_cohort(video_ids: list[str], format_label: str,
+                                 timezone: str = "UTC", channel: str | None = None) -> dict:
+        """Policy-gated age-matched owned-video comparisons and historical publish-time evidence."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            return derived_growth(api, access_token(store, selected),
+                                  access_token(store, selected, ANALYTICS_SCOPE),
+                                  selected, video_ids, format_label, timezone)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_render_narrated_storyboard(title: str, scenes: list[dict], idempotency_key: str,
+                                      rights_confirmed: bool, aspect: str = "landscape",
+                                      music_asset_id: str | None = None,
+                                      music_volume: float = 0.12) -> dict:
+        """Render host-written narration and registered visuals in one local background job."""
+        if not 1 <= len(idempotency_key) <= 128:
+            raise ValueError("Invalid idempotency key")
+        payload = prepare_storyboard(assets, title, scenes, aspect, music_asset_id,
+                                     music_volume, rights_confirmed)
+        job = store.enqueue("storyboard_production", idempotency_key, payload)
+        return {"job_id": job, "status": store.get(job)["status"]}
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": False})
+    def yt_design_thumbnail(asset_id: str, headline: str, side: str = "left",
+                            foreground: str = "#FFFFFF", accent: str = "#FFC107") -> dict:
+        """Compose a high-contrast 1280x720 headline thumbnail; host AI reviews the result."""
+        return design_thumbnail(assets, asset_id, headline, side, foreground, accent)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_growth_reach(job_id: str, report_id: str, channel: str | None = None,
+                        video_id: str | None = None, limit: int = 100, offset: int = 0) -> dict:
+        """Retrieve official thumbnail impressions and CTR for a generated Reach report page."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            if video_id:
+                api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+                api.owned_video(access_token(store, selected), selected, video_id)
+            return reach_evidence(client, access_token(store, selected, ANALYTICS_SCOPE),
+                                  selected, job_id, report_id, video_id, limit, offset)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": True})
+    def yt_keyword_research(keywords: list[str], country: str = "US", language: str = "en",
+                            kind: str = "volume", limit: int = 50) -> dict:
+        """Get licensed YouTube keyword estimates, monthly history or related suggestions; may consume provider quota."""
+        with httpx.Client(trust_env=False) as client:
+            return keyword_data(client, configured_key(), keywords, country, language, kind, limit)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": False, "openWorldHint": True})
+    def yt_keyword_opportunity(keyword: str, country: str = "US", language: str = "en",
+                               scoring: bool = False, channel: str | None = None) -> dict:
+        """Gather official search evidence and optional estimated volume; custom scores require approval."""
+        selected = channels.resolve(channel)
+        if scoring:
+            require_policy(selected["project_id"], "keyword_competition")
+        with httpx.Client(trust_env=False) as client:
+            data = keyword_data(client, configured_key(), [keyword], country, language)
+            volume = next((row["estimated_monthly_searches"] for row in data["keywords"]
+                           if row["keyword"].casefold() == phrase(keyword).casefold()), None)
+            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+            result = analyze_keyword(api, access_token(store, selected), selected["project_id"],
+                                     keyword, country, language, volume, scoring)
+            return {**result, "volume_evidence": data}
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_competitor_audit(identity: str, pages: int = 1, channel: str | None = None) -> dict:
+        """Audit public uploads and profile by channel ID or handle."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            return audit(YouTubeData(QuotaManager(store, selected["project_id"]), client),
+                         access_token(store, selected), identity, pages)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_competitor_outliers(identity: str, format_label: str, verified_video_ids: list[str],
+                               pages: int = 3, channel: str | None = None) -> dict:
+        """Policy-gated comparison of public, age-band and format-matched competitor videos."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            return gated_outliers(YouTubeData(QuotaManager(store, selected["project_id"]), client),
+                                  access_token(store, selected), selected["project_id"], identity,
+                                  pages, format_label, verified_video_ids)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": True})
+    def yt_find_viral_shorts(query: str, days: int = 30, min_views: int = 10000,
+                             limit: int = 20, region: str | None = None,
+                             language: str | None = None, page_token: str | None = None,
+                             verified_video_ids: list[str] | None = None,
+                             channel: str | None = None) -> dict:
+        """Find high-view short-duration candidates from distinct channels, with explicit format uncertainty."""
+        selected = channels.resolve(channel)
+        with httpx.Client() as client:
+            return viral_shorts(YouTubeData(QuotaManager(store, selected["project_id"]), client),
+                                access_token(store, selected), query, days, min_views, limit,
+                                region, language, page_token, verified_video_ids)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_competitor_watchlist(channel: str | None = None) -> list[dict]:
+        """List the owner's watched channels and purge expired history. Configure watchlist in CLI."""
+        return list_watch(store, channels.resolve(channel))
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_competitor_history(target_id: str, channel: str | None = None) -> dict:
+        """Read observed daily competitor snapshots, subject to policy approval and expiry."""
+        return history(store, channels.resolve(channel), target_id)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_seo_audit(title: str, description: str, tags: list[str], keyword: str) -> dict:
+        """Score original user-authored draft metadata with an editorial checklist, not YouTube ranking. Do not submit API-derived metadata without applicable approval."""
+        return draft_audit(title, description, tags, keyword)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_title_analysis(titles: list[str], keyword: str) -> dict:
+        """Compare original draft title options; host AI supplies creative rewrites. Not a CTR prediction."""
+        return title_variants(titles, keyword)
 
     return mcp
 
