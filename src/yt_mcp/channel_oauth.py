@@ -17,6 +17,7 @@ from yt_mcp.auth import (
     SCOPE,
     SERVICE,
     UPLOAD_SCOPE,
+    credential_lock,
     os_keyring,
 )
 from yt_mcp.channels import ALIAS, Channels
@@ -60,9 +61,15 @@ def complete_channel_link(store, portal, config, origin, owner, code, transactio
     allowed = {scope for scope, _ in CHANNEL_SCOPE_OPTIONS.values()}
     if set(requested) - allowed:
         raise ValueError("Invalid YouTube scope selection")
-    if any(channel["alias"] == alias for channel in Channels(store).list()):
+    mode = metadata.get("mode", "connect")
+    existing = next((item for item in Channels(store).list() if item["alias"] == alias), None)
+    if mode == "connect" and existing:
         raise ValueError("CHANNEL_ALIAS_ALREADY_EXISTS")
-    project_id = config.get("project_id")
+    if mode == "reauthorize" and not existing:
+        raise ValueError("CHANNEL_NOT_CONNECTED")
+    if mode not in ("connect", "reauthorize"):
+        raise ValueError("Invalid channel-link mode")
+    project_id = existing["project_id"] if existing else config.get("project_id")
     if not isinstance(project_id, str) or not project_id:
         raise ValueError("Google Web OAuth client JSON must include project_id")
 
@@ -111,16 +118,24 @@ def complete_channel_link(store, portal, config, origin, owner, code, transactio
     with httpx.Client(timeout=20, trust_env=False) as client:
         identity = YouTubeData(QuotaManager(store, project_id), client).discover_channel(access)
 
-    internal_id = str(uuid.uuid4())
+    if existing and existing["youtube_id"] != identity["youtube_id"]:
+        raise ValueError("Reauthorization returned a different YouTube channel")
+    internal_id = existing["id"] if existing else str(uuid.uuid4())
     backend = os_keyring()
-    backend.set_password(SERVICE, internal_id, credentials.to_json())
+    with credential_lock(store, internal_id):
+        backend.set_password(SERVICE, internal_id, credentials.to_json())
+    if existing:
+        channel = Channels(store).resolve(alias)
+        portal.audit_event("channel_reauthorized", alias)
+        return channel
     try:
         channel = Channels(store).add(
             alias=alias, project_id=project_id, internal_id=internal_id, **identity
         )
     except Exception:
         try:
-            backend.delete_password(SERVICE, internal_id)
+            with credential_lock(store, internal_id):
+                backend.delete_password(SERVICE, internal_id)
         except Exception:  # noqa: BLE001 - preserve the original registration error
             logger.warning("Could not clean up an orphaned OS keyring entry after channel registration failed")
         raise
@@ -128,10 +143,11 @@ def complete_channel_link(store, portal, config, origin, owner, code, transactio
     return channel
 
 
-def channel_status(channel):
+def channel_status(store, channel):
     """Expose only credential health and granted scope names, never token material."""
     try:
-        raw = os_keyring().get_password(SERVICE, channel["id"])
+        with credential_lock(store, channel["id"]):
+            raw = os_keyring().get_password(SERVICE, channel["id"])
         if not raw:
             return {"status": "reauthorization_required", "scopes": []}
         credentials = Credentials.from_authorized_user_info(json.loads(raw))
@@ -149,12 +165,13 @@ def disconnect_channel(store, alias):
     """Remove channel access locally and ask Google to revoke its refresh grant."""
     channel = Channels(store).resolve(alias)
     backend = os_keyring()
-    raw = backend.get_password(SERVICE, channel["id"])
-    credential = Credentials.from_authorized_user_info(json.loads(raw)) if raw else None
+    with credential_lock(store, channel["id"]):
+        raw = backend.get_password(SERVICE, channel["id"])
+        credential = Credentials.from_authorized_user_info(json.loads(raw)) if raw else None
 
-    # Remove the channel from the operational registry first; the store rejects
-    # disconnection while approved, pending, running or reconciliation work remains.
-    removed = Channels(store).remove(alias)
+        # Remove the channel from the operational registry first; the store rejects
+        # disconnection while approved, pending, running or reconciliation work remains.
+        removed = Channels(store).remove(alias)
     provider_revoked = None
     if credential:
         token = credential.refresh_token or credential.token
@@ -173,7 +190,8 @@ def disconnect_channel(store, alias):
     credential_removed = True
     if raw:
         try:
-            backend.delete_password(SERVICE, channel["id"])
+            with credential_lock(store, channel["id"]):
+                backend.delete_password(SERVICE, channel["id"])
         except Exception:  # noqa: BLE001 - channel is detached even if the OS keyring reports cleanup failure
             credential_removed = False
     return {

@@ -77,8 +77,8 @@ def test_owner_channel_link_uses_pkce_and_os_keyring(monkeypatch, tmp_path):
                                     "authorization-code", transaction)
     assert channel["alias"] == "main"
     assert channel["is_default"] == 1
-    assert channel_status(channel)["status"] == "connected"
-    assert UPLOAD_SCOPE in channel_status(channel)["scopes"]
+    assert channel_status(db, channel)["status"] == "connected"
+    assert UPLOAD_SCOPE in channel_status(db, channel)["scopes"]
     assert portal.audit_events(5)[0]["event"] == "channel_connected"
     stored = json.loads(backend.get_password(SERVICE, channel["id"]))
     assert stored["refresh_token"] == "refresh-token"

@@ -204,6 +204,33 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                         '<p>Check the alias and requested permissions, then try again.</p>'
                         '<a href="/portal">Back to workspace</a></section>', 400)
 
+    @mcp.custom_route("/portal/channels/reauthorize", methods=["POST"])
+    async def channel_reauthorize(request):
+        current = session(request)
+        try:
+            fields = await read_owner_form(request, current, {"csrf", "alias", "scope"}, {"scope"})
+            alias = fields.get("alias", [""])[0]
+            channel = Channels(store).resolve(alias)
+            existing_scopes = set(channel_status(store, channel)["scopes"])
+            selected = set(fields.get("scope", []))
+            if selected - CHANNEL_SCOPE_OPTIONS.keys():
+                raise ValueError("Invalid permission selection")
+            scopes = sorted(existing_scopes | {
+                CHANNEL_SCOPE_OPTIONS[key][0] for key in selected
+            })
+            state, browser, verifier, nonce = portal.begin(
+                "channel", {"alias": alias, "scopes": scopes, "mode": "reauthorize"}
+            )
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+            target = authorization_url(config, origin, state, nonce, challenge, scopes)
+            response = RedirectResponse(target, 303, headers={"Cache-Control": "no-store",
+                                                               "Referrer-Policy": "no-referrer"})
+            cookie(response, CHANNEL_LOGIN, browser, 300)
+            return response
+        except (ValueError, KeyError, UnicodeError):
+            return html("Reauthorization not started", '<section class="panel"><h1>Could not start channel reauthorization.</h1>'
+                        '<a href="/portal">Back to workspace</a></section>', 400)
+
     @mcp.custom_route("/portal/channel/callback", methods=["GET"])
     async def channel_callback(request):
         try:
@@ -227,6 +254,17 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
             clear_cookie(response, CHANNEL_LOGIN)
             return response
 
+    def reauthorize_form(channel, status, csrf):
+        granted = set(status["scopes"])
+        inputs = "".join(
+            '<label class="row"><span>' + escape(label) + '</span><input type="checkbox" name="scope" value="'
+            + escape(key) + '"' + (" checked" if scope in granted else "") + '></label>'
+            for key, (scope, label) in CHANNEL_SCOPE_OPTIONS.items()
+        )
+        return ('<form method="post" action="/portal/channels/reauthorize">' + hidden("csrf", csrf)
+                + hidden("alias", channel["alias"]) + inputs
+                + '<button class="secondary" type="submit">Refresh channel authorization</button></form>')
+
     def grant_form(client, csrf):
         granted = set(json.loads(client["capabilities_json"])) if client["capabilities_json"] is not None else DEFAULT
         inputs = "".join(
@@ -249,7 +287,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
 
         channel_rows = []
         for channel in Channels(store).list():
-            status = channel_status(channel)
+            status = channel_status(store, channel)
             scope_text = ", ".join(scope.rsplit("/", 1)[-1] for scope in status["scopes"]) or "No scopes detected"
             default = '<span class="pill">Default channel</span>' if channel["is_default"] else form(
                 "/portal/channel-default", csrf, channel["alias"], "Make default", "DEFAULT"
@@ -259,6 +297,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                 '<p><code>' + escape(channel["alias"]) + '</code> · ' + escape(channel["youtube_id"]) + '</p>'
                 '<p class="small">Credential status: ' + escape(status["status"]) + '</p>'
                 '<p class="small">Permissions: ' + escape(scope_text) + '</p></div>' + default + '</div>'
+                + reauthorize_form(channel, status, csrf)
                 + form("/portal/channel-disconnect", csrf, channel["alias"], "Disconnect channel", "DISCONNECT")
                 + '</div>'
             )
