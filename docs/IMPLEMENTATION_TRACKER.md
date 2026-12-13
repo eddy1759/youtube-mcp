@@ -62,9 +62,16 @@ Development preview. A checked item means source implementation exists; it does 
 
 - [x] Experimental opt-in Streamable HTTP with Google OAuth proxy and owner subject.
 - [x] Remote read-tool allowlist; local files and writes restricted.
-- [ ] Full HTTP negative security tests, callback/host/origin validation, rate limiting and token persistence.
-- [ ] Named tunnel provisioning and actual client interoperability/eligibility tests.
-- [ ] Remote writes only following security review.
+- [x] HTTP host/origin validation, request bounds, aggregate rate limits, PKCE owner sessions and FastMCP encrypted OAuth persistence configuration.
+- [x] Verified downstream client identity binding, owner subject enforcement, per-client grants and remote action-level restrictions.
+- [x] Per-client temporary block/unblock and permanent revocation: DCR registration deletion, tracked grant termination, Google token-revocation attempt and local invalidation.
+- [x] Browser channel linking with PKCE, verified owner identity, scope selection and OS-keyring refresh-token storage.
+- [x] Portal channel default selection and disconnect with unresolved-job/approval guard, Google revocation attempt and keyring cleanup.
+- [x] Owner session inventory/revoke-all and security audit activity.
+- [ ] Live Google OAuth/token refresh/provider revocation and channel linking/disconnecting tests.
+- [ ] Actual ChatGPT/Claude CIMD/DCR/private_key_jwt interoperability and account eligibility.
+- [ ] Independent security review, authenticated load/fault-injection tests and production tunnel verification.
+- [ ] OAuth protocol scopes per client and multi-tenant isolation; current per-client capabilities are enforced at the application tool boundary.
 
 Do not expose remote HTTP before the security gate. No live YouTube changes were made by the implementation agent. The owner's downloaded OAuth client JSON belongs outside the repository.
 
@@ -92,5 +99,5 @@ Do not expose remote HTTP before the security gate. No live YouTube changes were
 - [x] Exact HTTPS origin, exact registered client callback allowlist, HTTP host/origin guard, bounded requests and aggregate rate limits.
 - [x] ngrok and Cloudflare setup guides and a k6 discovery smoke-test script.
 - [ ] Live OAuth exchange/refresh/revocation, private_key_jwt/CIMD and ChatGPT/Claude interoperability; verify with actual clients.
-- [ ] Per-client OAuth scope negotiation, provider-token revocation and complete registered-client inventory; current permissions are per-client application grants under an operator-wide ceiling, with application-level client blocking.
-- [ ] Multi-user/tenant isolation, channel linking/disconnecting from portal, independent security review, comprehensive authorized k6/load tests, provider policy and data-lifecycle review.
+- [ ] Per-client OAuth protocol scope negotiation; current permissions are application-level grants under an operator-wide ceiling.
+- [ ] Multi-user/tenant isolation, independent security review, comprehensive authenticated k6/load tests, provider policy and data-lifecycle review.

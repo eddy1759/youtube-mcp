@@ -16,6 +16,7 @@ Keep the existing Desktop client for YouTube channel access. Create a separate W
 
     https://YOUR_NGROK_DOMAIN/auth/callback
     https://YOUR_NGROK_DOMAIN/portal/callback
+    https://YOUR_NGROK_DOMAIN/portal/channel/callback
 
 Configure the Google consent screen, test user and app identity. The MCP client callback URLs are separate and must not be added as Google upstream redirect URIs. Download the Web JSON outside the repo. Obtain the verified owner subject using the Desktop JSON:
 
@@ -47,19 +48,29 @@ FastMCP handles consent, PKCE, token issuance, refresh and its encrypted disk-ba
 MCP endpoint: https://YOUR_NGROK_DOMAIN/mcp
 Portal: https://YOUR_NGROK_DOMAIN/portal
 
-Add the endpoint as a custom connector in Claude or ChatGPT (where supported by account/organization). Follow the branded native consent screen and Google login. The portal is separately authenticated and displays authorized local channels, observed client IDs and pending immutable operations. Sign in with the same designated owner. For writes, review the complete payload and type APPROVE; the background worker executes the queued job. No approval MCP tool exists. Browser sign-out removes the portal session. Blocking a client denies future tool calls for its observed ID; it is not provider-level token revocation or cancellation of already approved work.
+Add the endpoint as a custom connector in Claude or ChatGPT (where supported by account/organization). Follow the branded native consent screen and Google login. The portal is separately authenticated and displays connected YouTube channels, registered/observed MCP clients, pending immutable operations, active browser sessions and recent security activity. Sign in with the same designated owner. For writes, review the complete payload and type APPROVE; the background worker executes the queued job. No approval MCP tool exists.
+
+From the owner portal you can:
+- Connect another YouTube channel through a separate Google authorization-code + PKCE flow. Read-only scope is always requested; upload, analytics, channel-management and monetary analytics scopes are opt-in. The ID token must identify the configured owner. YouTube refresh tokens are stored in the local OS keyring, never in SQLite or the repository.
+- Set the default channel or disconnect a channel. Disconnection is refused while pending approvals, queued/running jobs or reconciliation-required jobs reference that channel. On disconnect the channel is detached from the registry, the app attempts Google token revocation and deletes the OS keyring credential. Review the result warning if Google or the keyring cannot confirm cleanup.
+- Change each AI client's application capability grants under the server-wide ceiling; temporarily block/unblock it; permanently revoke it; or forget a revoked record. Permanent revocation blocks the client, removes its DCR registration, ends every tracked FastMCP grant, and attempts to revoke the corresponding Google refresh/access token. If Google is unavailable, local access is still invalidated and the dashboard reports the upstream revocation failure. Forgetting the record does not restore old tokens; the client must authorize again.
+- Revoke all browser sessions and inspect the local administrative audit log. Sessions expire after 30 minutes and are capped at ten per owner.
+
+Blocking is temporary and does not revoke upstream tokens. Permanent revocation is the token-lifecycle action. Neither action cancels a job that was already approved or already executing; inspect jobs and stop the worker if an emergency requires stopping in-flight work. The portal is single-owner, not multi-tenant SaaS.
 
 Default capabilities: research:read,channel:read. Set YT_MCP_REMOTE_CAPABILITIES to a comma-separated list for additional access:
     research:read,channel:read,analytics:read,keyword:read,media:read,media:generate,videos:write,videos:publish,channel:write,workflows:read
 
-These are application capability groups, not independently negotiated OAuth scopes. The environment sets a server-wide ceiling. Newly observed clients receive only the default read capabilities within that ceiling. In the authenticated owner portal, select the permitted capabilities for each client and type GRANTS to save. Reconnect or refresh tool discovery after changing grants. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking still uses local CLI.
+These are application capability groups, not independently negotiated OAuth scopes. The environment sets a server-wide ceiling. Newly observed clients receive only the default read capabilities within that ceiling. In the authenticated owner portal, select the permitted capabilities for each client and type GRANTS to save. Reconnect or refresh tool discovery after changing grants. Enable only what is needed. Sensitive local assets, job results, metered keyword provider access and mutation preparations require opt-in. Revenue reports, deletion, moderation and watermark removal remain local-only. All provider writes require exact owner approval. Media generation is an opt-in local compute capability. This is a single-owner workspace, not multi-tenant SaaS. Channel linking is available in the owner portal. The existing CLI channel commands remain supported.
 
 ## 5. Test before real use
 
 - Confirm GET /.well-known/oauth-protected-resource/mcp and /.well-known/oauth-authorization-server match the public origin; verify S256, registration and supported auth methods.
 - Confirm anonymous POST /mcp returns 401 with WWW-Authenticate; wrong Host or Origin returns 403.
 - Test allowed and disallowed redirect URIs, wrong owner, expired state, replay, PKCE failure, token refresh and reconnect after restart.
-- Test client block and portal CSRF, approval expiry and job idempotency. Verify forbidden tools cannot execute.
+- Test client block/unblock, permanent revocation of all tracked grants, owner-session revocation, per-client capabilities, portal CSRF, approval expiry and job idempotency. Verify comment moderation/deletion, playlist deletion/removal, caption deletion and watermark removal are rejected remotely.
+- Connect a test YouTube channel in the portal. Verify the selected account is the configured owner, only requested scopes are granted, refresh credentials are written to the OS keyring, default-channel selection works, and disconnect revokes/deletes credentials.
+- Verify channel disconnection is refused while unresolved approvals/jobs reference the channel.
 - Use a test channel, first read-only. Only then test a private upload.
 - Start worker separately: uv run yt-mcp-worker.
 - Run k6 discovery smoke test with an authorized test origin: k6 run -e MCP_ORIGIN=https://YOUR_NGROK_DOMAIN tests/performance/remote.js.
