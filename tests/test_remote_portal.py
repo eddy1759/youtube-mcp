@@ -1,4 +1,5 @@
 import json
+from urllib.parse import parse_qs, urlsplit
 
 from starlette.testclient import TestClient
 
@@ -78,6 +79,15 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
         assert "My channel" in dashboard.text
         assert "Connect YouTube channel" in dashboard.text
         assert "Permanently revoke" in dashboard.text
+        connect = client.post("/portal/channels/connect",
+            data={"alias": "second", "csrf": csrf, "scope": "upload"},
+            headers={"origin": origin}, follow_redirects=False)
+        assert connect.status_code == 303
+        oauth = parse_qs(urlsplit(connect.headers["location"]).query)
+        assert oauth["client_id"] == ["youtube.apps.googleusercontent.com"]
+        assert oauth["redirect_uri"] == [origin + "/portal/channel/callback"]
+        assert oauth["code_challenge_method"] == ["S256"]
+        assert "https://www.googleapis.com/auth/youtube.upload" in oauth["scope"][0]
         assert "Security activity" in dashboard.text
         assert portal.allow_client("test-client")
         result = client.post("/portal/block", data={"target": "test-client", "confirm": "BLOCK",
@@ -89,3 +99,45 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
             data={"confirm": "REVOKE", "csrf": csrf}, headers={"origin": origin}, follow_redirects=False)
         assert revoked_sessions.status_code == 303
         assert portal.get(session, "123") is None
+
+
+def test_remote_channel_config_requires_separate_client_and_exact_callback(tmp_path, monkeypatch):
+    from yt_mcp.remote import remote_channel_config
+
+    origin = "https://remote.example"
+    owner = tmp_path / "owner.json"
+    channel = tmp_path / "channel.json"
+    owner.write_text(json.dumps({"web": {
+        "client_id": "owner-client", "client_secret": "owner-secret",
+        "redirect_uris": [origin + "/auth/callback", origin + "/portal/callback"],
+    }}))
+    channel.write_text(json.dumps({"web": {
+        "client_id": "owner-client", "client_secret": "channel-secret",
+        "project_id": "youtube-project",
+        "redirect_uris": [origin + "/portal/channel/callback"],
+    }}))
+    env = {
+        "YT_MCP_ENABLE_REMOTE": "1",
+        "YT_MCP_REMOTE_BASE_URL": origin,
+        "YT_MCP_REMOTE_OWNER_SUB": "123",
+        "YT_MCP_REMOTE_CLIENT_SECRETS": str(owner),
+        "YT_MCP_REMOTE_CHANNEL_CLIENT_SECRETS": str(channel),
+        "YT_MCP_REMOTE_SIGNING_KEY": "long-random-signing-key-" * 3,
+        "YT_MCP_REMOTE_REDIRECT_URIS": "https://claude.ai/api/mcp/auth_callback",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(ValueError, match="different Google OAuth client"):
+        remote_channel_config()
+    channel.write_text(json.dumps({"web": {
+        "client_id": "channel-client", "client_secret": "channel-secret",
+        "project_id": "youtube-project", "redirect_uris": [],
+    }}))
+    with pytest.raises(ValueError, match="callback URI"):
+        remote_channel_config()
+    channel.write_text(json.dumps({"web": {
+        "client_id": "channel-client", "client_secret": "channel-secret",
+        "project_id": "youtube-project",
+        "redirect_uris": [origin + "/portal/channel/callback"],
+    }}))
+    assert remote_channel_config()["client_id"] == "channel-client"

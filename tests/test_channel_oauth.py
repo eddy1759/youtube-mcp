@@ -62,6 +62,8 @@ def test_owner_channel_link_uses_pkce_and_os_keyring(monkeypatch, tmp_path):
     # Consume the one-time transaction and metadata used by the callback.
     state, browser, _verifier, _nonce = portal.begin("channel", {"alias": "main", "scopes": [UPLOAD_SCOPE]})
     transaction = portal.consume(state, browser, purpose="channel")
+    with pytest.raises(ValueError, match="Invalid or expired login"):
+        portal.consume(state, browser, purpose="channel")
     backend = FakeBackend()
     monkeypatch.setattr(channel_oauth, "os_keyring", lambda: backend)
     monkeypatch.setattr(channel_oauth.httpx, "Client", FakeHTTPClient)
