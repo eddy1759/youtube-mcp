@@ -1,7 +1,10 @@
 """Hashed opaque browser sessions, one-time login transactions, local client denylist."""
 import hashlib
+import json
 import secrets
 import time
+
+from yt_mcp.remote_permissions import DEFAULT, GROUPS, allowed_tools
 
 
 def hashed(value):
@@ -12,17 +15,30 @@ class PortalStore:
     def __init__(self, store):
         self.store = store
 
-    def allow_client(self, client):
+    def allow_client(self, client, tool=None, ceiling=None):
         if not 1 <= len(client) <= 2048:
             return False
         now = time.time()
         with self.store.transaction() as conn:
-            row = conn.execute("SELECT blocked FROM remote_clients WHERE client_id=?", (client,)).fetchone()
+            row = conn.execute("SELECT blocked,capabilities_json FROM remote_clients WHERE client_id=?", (client,)).fetchone()
             if row and row["blocked"]:
                 return False
-            conn.execute("INSERT INTO remote_clients VALUES (?,?,?,0) ON CONFLICT(client_id)"
+            conn.execute("INSERT INTO remote_clients(client_id,first_seen,last_seen,blocked) VALUES (?,?,?,0) ON CONFLICT(client_id)"
                          " DO UPDATE SET last_seen=excluded.last_seen", (client, now, now))
-        return True
+        if tool is None:
+            return True
+        granted = frozenset(json.loads(row["capabilities_json"])) if row and row["capabilities_json"] is not None else DEFAULT
+        return tool in allowed_tools(granted & ceiling)
+
+    def set_grants(self, client, selected, ceiling):
+        if selected - GROUPS.keys() or selected - ceiling:
+            raise ValueError("Invalid or unavailable client capability")
+        with self.store.transaction() as conn:
+            result = conn.execute("UPDATE remote_clients SET capabilities_json=? WHERE client_id=? AND blocked=0",
+                                  (json.dumps(sorted(selected)), client))
+            if not result.rowcount:
+                raise ValueError("Unknown or blocked client")
+            self.audit(conn, "set_client_grants", client)
 
     def clients(self):
         with self.store.connection() as conn:

@@ -13,7 +13,7 @@ from yt_mcp.remote_permissions import DEFAULT, allowed_tools, capabilities
 REMOTE_TOOLS = allowed_tools(DEFAULT)
 
 
-def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None):
+def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None, selected=DEFAULT):
     if not subject or not subject.isascii() or not subject.isdecimal():
         raise ValueError("Set a verified Google account subject ID")
 
@@ -24,7 +24,7 @@ def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None):
             return False
         if registry is not None:
             client = getattr(ctx.token, "client_id", None)
-            if not isinstance(client, str) or not registry.allow_client(client):
+            if not isinstance(client, str) or not registry.allow_client(client, getattr(ctx.component, "name", None), selected):
                 return False
         return True
 
@@ -79,4 +79,4 @@ def remote_options(registry=None):
         require_authorization_consent=True, enable_cimd=True,
     )
     return {"auth": auth, "middleware": [AuthMiddleware(auth=owner_check(
-        subject, allowed_tools(selected), registry))]}
+        subject, allowed_tools(selected), registry, selected))]}
