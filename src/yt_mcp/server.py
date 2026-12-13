@@ -28,8 +28,8 @@ from yt_mcp.competitive import audit, gated_outliers, viral_shorts
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
-from yt_mcp.growth import derived_growth, growth_context, reach_evidence
-from yt_mcp.keywords import analyze_keyword, configured_key, keyword_data
+from yt_mcp.growth import derived_growth, growth_context, reach_evidence, require_policy
+from yt_mcp.keywords import analyze_keyword, configured_key, keyword_data, phrase
 from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
@@ -969,10 +969,12 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                scoring: bool = False, channel: str | None = None) -> dict:
         """Gather official search evidence and optional estimated volume; custom scores require approval."""
         selected = channels.resolve(channel)
+        if scoring:
+            require_policy(selected["project_id"], "keyword_competition")
         with httpx.Client(trust_env=False) as client:
             data = keyword_data(client, configured_key(), [keyword], country, language)
-            rows = data["keywords"]
-            volume = rows[0]["estimated_monthly_searches"] if rows else None
+            volume = next((row["estimated_monthly_searches"] for row in data["keywords"]
+                           if row["keyword"].casefold() == phrase(keyword).casefold()), None)
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
             result = analyze_keyword(api, access_token(store, selected), selected["project_id"],
                                      keyword, country, language, volume, scoring)

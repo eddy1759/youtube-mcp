@@ -58,6 +58,8 @@ def provider_call(client, key, operation, payload, limit):
         result = json.loads(data)
     except (httpx.HTTPError, UnicodeError):
         raise ValueError("KEYWORD_PROVIDER_UNAVAILABLE") from None
+    if not isinstance(result, dict):
+        raise TypeError("KEYWORD_PROVIDER_RESPONSE_INVALID")
     rows = result.get("results")
     if not isinstance(rows, (dict, list)):
         raise TypeError("KEYWORD_PROVIDER_RESPONSE_INVALID")
@@ -108,7 +110,7 @@ def contains_phrase(text, keyword):
 def competition_score(keyword, videos):
     titles = [v.get("snippet", {}).get("title") for v in videos]
     titles = [t for t in titles if isinstance(t, str) and t.strip()]
-    if len(titles) < 10:
+    if not tokens(keyword) or len(titles) < 10:
         return None
     return round(100 * sum(contains_phrase(t, keyword) for t in titles) / len(titles), 1)
 

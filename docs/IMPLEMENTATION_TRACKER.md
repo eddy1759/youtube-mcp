@@ -67,3 +67,16 @@ Development preview. A checked item means source implementation exists; it does 
 - [ ] Remote writes only following security review.
 
 Do not expose remote HTTP before the security gate. No live YouTube changes were made by the implementation agent. The owner's downloaded OAuth client JSON belongs outside the repository.
+
+
+## Phase 6 — research and competitive intelligence
+
+- [x] Existing own-channel seven-day cohort outlier analysis (policy gated).
+- [x] Public competitor audit, comparable age-band outlier engine (policy gated).
+- [x] Optional licensed Keyword Tool adapter: YouTube estimated volume, monthly history, suggestions, related terms/questions when supported by provider.
+- [x] Sample title-match competition proxy and volume/competition opportunity score (policy gated; volume needs provider).
+- [x] High-view short-duration candidates from distinct channels; manual format verification.
+- [x] Owner-managed watchlist and daily worker snapshots with bounded retention (policy gated).
+- [x] Draft title comparison and explainable editorial SEO checklist.
+- [ ] Live keyword provider credentials and contract verification, YouTube use-case approval, live data validation.
+- [ ] True competitor historical backfill, independently verified Shorts classification and calibrated ranking forecasts are not available through the public API.

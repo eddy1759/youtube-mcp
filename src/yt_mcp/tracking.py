@@ -77,7 +77,7 @@ def history(store, owner, target):
             "source": "YouTube Data API", "note": "Observed snapshots only, no retroactive backfill. Subscriber counts may be rounded or hidden."}
 
 
-def collect(store, owner, api, token, target):
+def collect(store, owner, api, token, target, claim=None, lost=None):
     require_policy(owner["project_id"], "competitor_history")
     with store.connection() as conn:
         watch_row = conn.execute("SELECT * FROM competitor_watch WHERE owner_id=? AND target_id=?",
@@ -94,11 +94,19 @@ def collect(store, owner, api, token, target):
     now = datetime.now(UTC)
     require_policy(owner["project_id"], "competitor_history")
     with store.transaction() as conn:
+        if claim is not None:
+            lease = conn.execute("SELECT 1 FROM jobs WHERE id=? AND owner=? AND fence=?"
+                                 " AND status='running' AND lease_until>?",
+                                 (claim.id, claim.owner, claim.fence, time.time())).fetchone()
+            if not lease or lost.is_set():
+                raise ValueError("LEASE_LOST")
         # Do not resurrect removed or replaced watchlist entries after network I/O.
         current = conn.execute("SELECT * FROM competitor_watch WHERE owner_id=? AND target_id=?",
                                (owner["id"], target)).fetchone()
         if not current or current["created_at"] != watch_row["created_at"]:
             raise ValueError("WATCHLIST_CHANGED")
+        if current["retention_days"] > 30:
+            require_policy(owner["project_id"], "extended_statistics_storage")
         conn.execute("INSERT INTO competitor_snapshots VALUES (?,?,?,?,?,?,?)"
                      " ON CONFLICT(owner_id,target_id,day) DO UPDATE SET"
                      " collected_at=excluded.collected_at,subscriber_count=excluded.subscriber_count,"
@@ -142,5 +150,5 @@ def tracking_handler(store):
             return {"status": "watch_removed"}
         with httpx.Client() as client:
             return collect(store, owner, YouTubeData(QuotaManager(store, owner["project_id"]), client),
-                           access_token(store, owner), p["target_id"])
+                           access_token(store, owner), p["target_id"], claim, lost)
     return execute
