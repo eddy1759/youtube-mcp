@@ -1,4 +1,5 @@
 """Owner-authorized browser linking and revocation of YouTube channel credentials."""
+import hmac
 import json
 import logging
 import uuid
@@ -95,7 +96,8 @@ def complete_channel_link(store, portal, config, origin, owner, code, transactio
             or token_data.get("token_type", "Bearer").casefold() != "bearer"):
         raise ValueError("Google did not return a complete offline YouTube authorization")
     claims = id_token.verify_oauth2_token(identity_token, Request(), config["client_id"])
-    if (claims.get("sub") != owner or claims.get("nonce") != transaction["nonce"]
+    if (not hmac.compare_digest(str(claims.get("sub", "")), owner)
+            or not hmac.compare_digest(str(claims.get("nonce", "")), transaction["nonce"])
             or claims.get("email_verified") is not True):
         raise ValueError("YouTube channel authorization must use the designated owner account")
 
@@ -123,6 +125,8 @@ def complete_channel_link(store, portal, config, origin, owner, code, transactio
     internal_id = existing["id"] if existing else str(uuid.uuid4())
     backend = os_keyring()
     with credential_lock(store, internal_id):
+        if existing and Channels(store).resolve(alias)["id"] != internal_id:
+            raise ValueError("Channel changed during reauthorization; start again")
         backend.set_password(SERVICE, internal_id, credentials.to_json())
     if existing:
         channel = Channels(store).resolve(alias)

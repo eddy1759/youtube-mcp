@@ -1,4 +1,5 @@
 """Owner-only remote OAuth using the upstream framework, never a hand-written OAuth server."""
+import hmac
 import json
 import logging
 import os
@@ -35,8 +36,11 @@ class OwnerGoogleProvider(GoogleProvider):
             self.registry.observe_client(client_id, getattr(client_info, "client_name", None))
 
     async def _record_client_grant(self, client, token):
-        if not self.registry or not client.client_id:
+        if not self.registry:
             return
+        client_id = getattr(client, "client_id", None)
+        if not isinstance(client_id, str) or not 1 <= len(client_id) <= 2048:
+            raise TokenError("invalid_client", "OAuth client identifier is required")
         try:
             payload = self.jwt_issuer.verify_token(token.access_token)
             mapping = await self._jti_mapping_store.get(key=payload["jti"])
@@ -45,7 +49,7 @@ class OwnerGoogleProvider(GoogleProvider):
         if mapping is None:
             raise TokenError("server_error", "Unable to bind OAuth grant to its client")
         if not self.registry.record_grant(
-            client.client_id, mapping.upstream_token_id, getattr(client, "client_name", None)
+            client_id, mapping.upstream_token_id, getattr(client, "client_name", None)
         ):
             upstream = await self._upstream_token_store.get(key=mapping.upstream_token_id)
             if upstream:
@@ -57,7 +61,8 @@ class OwnerGoogleProvider(GoogleProvider):
             raise TokenError("invalid_grant", "This OAuth client has been revoked")
 
     async def exchange_authorization_code(self, client, authorization_code):
-        if self.registry and client.client_id and self.registry.is_blocked(client.client_id):
+        if self.registry and (not getattr(client, "client_id", None)
+                or self.registry.is_blocked(client.client_id)):
             raise TokenError("invalid_grant", "This OAuth client is blocked or revoked")
         token = await super().exchange_authorization_code(client, authorization_code)
         await self._record_client_grant(client, token)
@@ -99,26 +104,34 @@ class OwnerGoogleProvider(GoogleProvider):
             logger.warning("OAuth client registration cleanup failed; durable client revocation remains active")
         failures = 0
         for grant_id in grant_ids:
-            upstream = await self._upstream_token_store.get(key=grant_id)
-            if upstream:
-                try:
-                    await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
-                except Exception:  # noqa: BLE001 - local invalidation is mandatory if Google is unavailable
-                    failures += 1
-            await self._end_grant(grant_id)
-            self.registry.mark_grant_revoked(client_id, grant_id)
+            try:
+                upstream = await self._upstream_token_store.get(key=grant_id)
+                if upstream:
+                    try:
+                        await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
+                    except Exception:  # noqa: BLE001 - local invalidation is mandatory if Google is unavailable
+                        failures += 1
+                await self._end_grant(grant_id)
+            except Exception:  # noqa: BLE001 - the client is still denied by the durable middleware gate
+                local_cleanup_failures += 1
+                logger.error("FastMCP grant cleanup failed for a permanently revoked client")
+            finally:
+                self.registry.mark_grant_revoked(client_id, grant_id)
         return {
             "client_id": client_id,
             "locally_revoked": True,
             "revoked_grants": len(grant_ids),
             "upstream_revocation_failures": failures,
             "registration_cleanup_failed": registration_cleanup_failed,
+            "local_grant_cleanup_failures": local_cleanup_failures,
             "requires_reauthorization": True,
         }
 
     async def load_access_token(self, token):
         validated = await super().load_access_token(token)
-        if not validated or validated.claims.get("sub") != self.owner_subject:
+        if not validated or not hmac.compare_digest(
+            str(validated.claims.get("sub", "")), self.owner_subject
+        ):
             return None
         try:
             # FastMCP 4.2.8 validates the proxy JWT but returns the upstream
@@ -137,7 +150,9 @@ def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None, selected=DEFAUL
         raise ValueError("Set a verified Google account subject ID")
 
     def check(ctx: AuthContext) -> bool:
-        if ctx.token is None or ctx.token.claims.get("sub") != subject:
+        if ctx.token is None or not hmac.compare_digest(
+            str(ctx.token.claims.get("sub", "")), subject
+        ):
             return False
         if getattr(ctx.component, "name", None) not in tools:
             return False

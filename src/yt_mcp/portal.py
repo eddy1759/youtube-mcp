@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import logging
 import json
 import time
 from html import escape
@@ -29,6 +30,7 @@ from yt_mcp.remote_permissions import DEFAULT
 SESSION = "__Host-yt-mcp-session"
 LOGIN = "__Host-yt-mcp-login"
 CHANNEL_LOGIN = "__Host-yt-mcp-channel-login"
+logger = logging.getLogger(__name__)
 
 
 def html(title, body, status=200):
@@ -62,7 +64,8 @@ def verify_google(config, origin, code, login, owner):
         if not isinstance(token, str):
             raise TypeError("Missing Google identity token")
     claims = id_token.verify_oauth2_token(token, GoogleRequest(), config["client_id"])
-    if (claims.get("sub") != owner or claims.get("nonce") != login["nonce"]
+    if (not hmac.compare_digest(str(claims.get("sub", "")), owner)
+            or not hmac.compare_digest(str(claims.get("nonce", "")), login["nonce"])
             or claims.get("email_verified") is not True):
         raise ValueError("Account not authorized")
 
@@ -441,7 +444,13 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                     raise ValueError("Confirmation required")
                 if auth_provider is None:
                     raise ValueError("OAuth revocation is unavailable")
-                await auth_provider.revoke_registered_client(target)
+                result = await auth_provider.revoke_registered_client(target)
+                if (result["upstream_revocation_failures"] or result["registration_cleanup_failed"]
+                        or result["local_grant_cleanup_failures"]):
+                    return html("Client revoked with warnings", '<section class="panel"><h1>Client access revoked locally.</h1>'
+                                '<p>Local authorization is denied. Some upstream cleanup did not complete. '
+                                'Review Google account access and the server logs before reconnecting this client.</p>'
+                                '<a href="/portal">Back to workspace</a></section>')
             elif operation == "forget":
                 if fields.get("confirm", [""])[0] != "FORGET":
                     raise ValueError("Confirmation required")
@@ -468,6 +477,12 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
             return html("Not completed", '<section class="panel"><h1>Action not completed.</h1>'
                         '<p>The request may have expired, the item may no longer be available, or confirmation failed.</p>'
                         '<a href="/portal">Return to workspace</a></section>', 400)
+        except Exception:  # noqa: BLE001 - do not expose provider, storage or credential details in the portal
+            logger.exception("Owner portal action failed")
+            return html("Action needs attention", '<section class="panel"><h1>Action needs attention.</h1>'
+                        '<p>Local controls remain in effect where applicable. Check the server logs for the '
+                        'redacted operational failure and review the workspace state.</p>'
+                        '<a href="/portal">Return to workspace</a></section>', 500)
         return RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
 
     for route, operation in (

@@ -20,6 +20,9 @@ class PortalStore:
             raise ValueError("Invalid OAuth client identifier")
         now = time.time()
         with self.store.transaction() as conn:
+            existed = conn.execute(
+                "SELECT 1 FROM remote_clients WHERE client_id=?", (client,)
+            ).fetchone()
             conn.execute(
                 "INSERT INTO remote_clients(client_id,first_seen,last_seen,blocked,client_name,registered_at) "
                 "VALUES (?,?,?,0,?,?) ON CONFLICT(client_id) DO UPDATE SET "
@@ -28,6 +31,8 @@ class PortalStore:
                 "last_seen=excluded.last_seen",
                 (client, now, now, (client_name or "")[:200] or None, now),
             )
+            if not existed:
+                self.audit(conn, "client_registered", client)
 
     def is_blocked(self, client):
         with self.store.connection() as conn:
