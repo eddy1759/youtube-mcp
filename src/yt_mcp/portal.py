@@ -338,7 +338,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
             else:
                 controls = grant_form(client, csrf)
                 controls += form("/portal/block", csrf, client_id, "Temporarily block", "BLOCK")
-                controls += form("/portal/revoke", csrf, client_id, "Revoke tokens and access", "REVOKE")
+                controls += form("/portal/revoke", csrf, client_id, "Permanently revoke", "REVOKE")
             client_cards.append(
                 '<div class="card"><h2>' + escape(name) + '</h2><code>' + escape(client_id) + '</code>'
                 + '<p>Status: ' + escape(state) + ' · Active grants: '
