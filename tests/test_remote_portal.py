@@ -58,7 +58,7 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
         assert "&lt;script&gt;" in review.text
         denied = client.post("/portal/approve", data={"target": target, "confirm": "APPROVE",
                                                      "csrf": "wrong"}, headers={"origin": origin})
-        assert denied.status_code == 400
+        assert denied.status_code == 403
         assert Approvals(db).inspect(target)["status"] == "pending"
         accepted = client.post("/portal/approve", data={"target": target, "confirm": "APPROVE",
                                                        "csrf": csrf}, headers={"origin": origin},
