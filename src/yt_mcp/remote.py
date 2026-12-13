@@ -13,6 +13,29 @@ from yt_mcp.remote_permissions import DEFAULT, allowed_tools, capabilities
 REMOTE_TOOLS = allowed_tools(DEFAULT)
 
 
+class OwnerGoogleProvider(GoogleProvider):
+    """Preserve the verified downstream client ID, not Google's user subject."""
+
+    def __init__(self, *, owner_subject, **kwargs):
+        super().__init__(**kwargs)
+        self.owner_subject = owner_subject
+
+    async def load_access_token(self, token):
+        validated = await super().load_access_token(token)
+        if not validated or validated.claims.get("sub") != self.owner_subject:
+            return None
+        try:
+            # FastMCP 4.2.8 validates the proxy JWT but returns the upstream
+            # AccessToken, whose client_id is Google's user subject. Recover
+            # the downstream client from the signature-verified proxy JWT.
+            client = self.jwt_issuer.verify_token(token).get("client_id")
+        except Exception:  # noqa: BLE001 - reject invalid authentication without logging secrets
+            return None
+        if not isinstance(client, str) or not 1 <= len(client) <= 2048:
+            return None
+        return validated.model_copy(update={"claims": {**validated.claims, "mcp_client_id": client}})
+
+
 def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None, selected=DEFAULT):
     if not subject or not subject.isascii() or not subject.isdecimal():
         raise ValueError("Set a verified Google account subject ID")
@@ -23,7 +46,7 @@ def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None, selected=DEFAUL
         if getattr(ctx.component, "name", None) not in tools:
             return False
         if registry is not None:
-            client = getattr(ctx.token, "client_id", None)
+            client = ctx.token.claims.get("mcp_client_id")
             if not isinstance(client, str) or not registry.allow_client(client, getattr(ctx.component, "name", None), selected):
                 return False
         return True
@@ -72,8 +95,8 @@ def remote_options(registry=None):
     selected = capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES"))
     # The framework owns protocol endpoints, consent binding, signing and token storage.
     # Its documented default encrypted disk store is namespaced by signing key.
-    auth = GoogleProvider(
-        client_id=config["client_id"], client_secret=config["client_secret"],
+    auth = OwnerGoogleProvider(
+        owner_subject=subject, client_id=config["client_id"], client_secret=config["client_secret"],
         base_url=origin, required_scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
         jwt_signing_key=signing, allowed_client_redirect_uris=redirects,
         require_authorization_consent=True, enable_cimd=True,
