@@ -167,33 +167,36 @@ def disconnect_channel(store, alias):
     backend = os_keyring()
     with credential_lock(store, channel["id"]):
         raw = backend.get_password(SERVICE, channel["id"])
-        credential = Credentials.from_authorized_user_info(json.loads(raw)) if raw else None
-
-        # Remove the channel from the operational registry first; the store rejects
-        # disconnection while approved, pending, running or reconciliation work remains.
-        removed = Channels(store).remove(alias)
-    provider_revoked = None
-    if credential:
-        token = credential.refresh_token or credential.token
-        if token:
-            try:
-                with httpx.Client(timeout=10, trust_env=False, follow_redirects=False) as client:
-                    response = client.post("https://oauth2.googleapis.com/revoke", data={"token": token})
-                provider_revoked = response.status_code == 200
-                if response.status_code == 400:
-                    try:
-                        provider_revoked = response.json().get("error") == "invalid_token"
-                    except ValueError:
-                        provider_revoked = False
-            except httpx.HTTPError:
-                provider_revoked = False
-    credential_removed = True
-    if raw:
         try:
-            with credential_lock(store, channel["id"]):
+            credential = Credentials.from_authorized_user_info(json.loads(raw)) if raw else None
+        except (ValueError, TypeError, KeyError):
+            credential = None
+
+        # Keep the credential lock through registry removal, upstream revocation and
+        # keyring deletion so an already-resolved tool cannot refresh/use the token
+        # in the gap between detaching the channel and removing its credential.
+        removed = Channels(store).remove(alias)
+        provider_revoked = None
+        if credential:
+            token = credential.refresh_token or credential.token
+            if token:
+                try:
+                    with httpx.Client(timeout=10, trust_env=False, follow_redirects=False) as client:
+                        response = client.post("https://oauth2.googleapis.com/revoke", data={"token": token})
+                    provider_revoked = response.status_code == 200
+                    if response.status_code == 400:
+                        try:
+                            provider_revoked = response.json().get("error") == "invalid_token"
+                        except ValueError:
+                            provider_revoked = False
+                except httpx.HTTPError:
+                    provider_revoked = False
+        credential_removed = True
+        if raw:
+            try:
                 backend.delete_password(SERVICE, channel["id"])
-        except Exception:  # noqa: BLE001 - channel is detached even if the OS keyring reports cleanup failure
-            credential_removed = False
+            except Exception:  # noqa: BLE001 - channel is detached even if the OS keyring reports cleanup failure
+                credential_removed = False
     return {
         "alias": removed["alias"],
         "youtube_id": removed["youtube_id"],
