@@ -16,7 +16,7 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
     origin = "https://demo.example"
     config = tmp_path / "web.json"
     config.write_text(json.dumps({"web": {"client_id": "test.apps.googleusercontent.com",
-        "client_secret": "test-secret", "redirect_uris": [origin + "/auth/callback",
+        "client_secret": "test-secret", "project_id": "test-project", "redirect_uris": [origin + "/auth/callback",
                                                         origin + "/portal/callback", origin + "/portal/channel/callback"]}}))
     for key, value in {"YT_MCP_ENABLE_REMOTE": "1", "YT_MCP_REMOTE_BASE_URL": origin,
                        "YT_MCP_REMOTE_OWNER_SUB": "123", "YT_MCP_REMOTE_CLIENT_SECRETS": str(config),

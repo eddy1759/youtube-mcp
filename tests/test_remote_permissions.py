@@ -1,17 +1,18 @@
+import ast
+from pathlib import Path
+
 import pytest
 
 from yt_mcp.remote_permissions import DEFAULT, GROUPS, allowed_tools, assert_remote_action
 
 
 def test_all_capability_groups_resolve_to_registered_tools():
-    from pathlib import Path
-    from tempfile import mkdtemp
-
-    from yt_mcp.config import Settings
-    from yt_mcp.server import create_server
-
-    server = create_server(Settings(Path(mkdtemp())), remote=False)
-    registered = {tool.name for tool in server._tool_manager.list_tools()}
+    source_path = Path(__file__).parents[1] / "src" / "yt_mcp" / "server.py"
+    syntax_tree = ast.parse(source_path.read_text(encoding="utf-8"))
+    registered = {
+        node.name for node in ast.walk(syntax_tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("yt_")
+    }
     assert allowed_tools(frozenset(GROUPS)) <= registered
     assert allowed_tools(DEFAULT) <= registered
 

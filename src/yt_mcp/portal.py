@@ -83,8 +83,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                     'stay in the local operating-system credential vault.</p></section>')
 
     async def read_owner_form(request, current, allowed_fields, multi_fields=()):
-        if not current or request.headers.get("origin") != origin:
-            raise ValueError("Owner session and same-origin request required")
+        if not current:
+            raise PermissionError("Owner session required")
+        if request.headers.get("origin") != origin:
+            raise PermissionError("Same-origin request required")
         if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
             raise ValueError("Invalid form content type")
         data = await request.body()
@@ -96,7 +98,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
         if any(len(values) != 1 for key, values in fields.items() if key not in multi_fields):
             raise ValueError("Duplicate form field")
         if not hmac.compare_digest(fields.get("csrf", [""])[0], current["csrf"]):
-            raise ValueError("Invalid CSRF token")
+            raise PermissionError("Invalid CSRF token")
         return fields
 
     @mcp.custom_route("/", methods=["GET"])
@@ -202,6 +204,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                                                                "Referrer-Policy": "no-referrer"})
             cookie(response, CHANNEL_LOGIN, browser, 300)
             return response
+        except PermissionError:
+            return html("Sign in required", '<section class="panel"><h1>Owner sign-in required.</h1><a href="/portal">Sign in</a></section>', 403)
         except (ValueError, KeyError, UnicodeError):
             return html("Channel not connected", '<section class="panel"><h1>Could not start channel connection.</h1>'
                         '<p>Check the alias and requested permissions, then try again.</p>'
@@ -231,6 +235,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                                                                "Referrer-Policy": "no-referrer"})
             cookie(response, CHANNEL_LOGIN, browser, 300)
             return response
+        except PermissionError:
+            return html("Sign in required", '<section class="panel"><h1>Owner sign-in required.</h1><a href="/portal">Sign in</a></section>', 403)
         except (ValueError, KeyError, UnicodeError):
             return html("Reauthorization not started", '<section class="panel"><h1>Could not start channel reauthorization.</h1>'
                         '<a href="/portal">Back to workspace</a></section>', 400)
@@ -473,6 +479,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
                                 + escape(warning) + '</p><a href="/portal">Back to workspace</a></section>')
             else:
                 raise ValueError("Unsupported owner action")
+        except PermissionError:
+            return html("Forbidden", '<section class="panel"><h1>Owner authorization required.</h1><a href="/portal">Sign in</a></section>', 403)
         except (ValueError, KeyError, UnicodeError):
             return html("Not completed", '<section class="panel"><h1>Action not completed.</h1>'
                         '<p>The request may have expired, the item may no longer be available, or confirmation failed.</p>'
