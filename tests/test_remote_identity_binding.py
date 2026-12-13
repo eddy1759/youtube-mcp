@@ -9,8 +9,9 @@ from yt_mcp.remote import OwnerGoogleProvider
 @pytest.mark.asyncio
 async def test_downstream_id_bound_to_verified_proxy_jwt(monkeypatch):
     class Token:
-        claims = {"sub": "123"}
-        client_id = "123"
+        def __init__(self):
+            self.claims = {"sub": "123"}
+            self.client_id = "123"
 
         def model_copy(self, *, update):
             return SimpleNamespace(**update)
