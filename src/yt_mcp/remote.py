@@ -1,4 +1,4 @@
-"""Opt-in remote MCP, with owner-subject allowlist and read-only tool profile."""
+"""Owner-only remote OAuth using the upstream framework, never a hand-written OAuth server."""
 import json
 import os
 from pathlib import Path
@@ -8,35 +8,40 @@ from fastmcp.server.auth import AuthContext
 from fastmcp.server.auth.providers.google import GoogleProvider
 from fastmcp.server.middleware import AuthMiddleware
 
-REMOTE_TOOLS = frozenset({
-    "yt_health", "yt_list_channels", "yt_get_quota", "yt_list_videos",
-    "yt_get_video", "yt_analytics", "yt_research_topic", "yt_list_playlists",
-    "yt_preview_metadata",
-})
+from yt_mcp.remote_permissions import DEFAULT, allowed_tools, capabilities
+
+REMOTE_TOOLS = allowed_tools(DEFAULT)
 
 
-def owner_check(subject: str):
+def owner_check(subject: str, tools=REMOTE_TOOLS, registry=None):
     if not subject or not subject.isascii() or not subject.isdecimal():
         raise ValueError("Set a verified Google account subject ID")
 
     def check(ctx: AuthContext) -> bool:
-        return (ctx.token is not None
-                and ctx.token.claims.get("sub") == subject
-                and getattr(ctx.component, "name", None) in REMOTE_TOOLS)
+        if ctx.token is None or ctx.token.claims.get("sub") != subject:
+            return False
+        if getattr(ctx.component, "name", None) not in tools:
+            return False
+        if registry is not None:
+            client = getattr(ctx.token, "client_id", None)
+            if not isinstance(client, str) or not registry.allow_client(client):
+                return False
+        return True
 
     return check
 
 
-def remote_options() -> dict:
+def remote_config():
     if os.environ.get("YT_MCP_ENABLE_REMOTE") != "1":
         raise ValueError("Remote mode is disabled; complete OAuth setup first")
     base = os.environ.get("YT_MCP_REMOTE_BASE_URL", "")
     parts = urlsplit(base)
     if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
-            or parts.path not in ("", "/") or parts.query or parts.fragment):
+            or parts.path not in ("", "/") or parts.query or parts.fragment
+            or parts.port not in (None, 443)):
         raise ValueError("Remote base URL must be an HTTPS origin")
     subject = os.environ.get("YT_MCP_REMOTE_OWNER_SUB", "")
-    check = owner_check(subject)
+    owner_check(subject)
     path = os.environ.get("YT_MCP_REMOTE_CLIENT_SECRETS", "")
     if not path or not Path(path).is_absolute():
         raise ValueError("Set the absolute path to a separate Google Web OAuth client JSON")
@@ -46,9 +51,32 @@ def remote_options() -> dict:
     origin = base.rstrip("/")
     if f"{origin}/auth/callback" not in config.get("redirect_uris", []):
         raise ValueError("OAuth callback must match remote origin")
+    if f"{origin}/portal/callback" not in config.get("redirect_uris", []):
+        raise ValueError("Register the separate portal callback")
+    redirects = [x.strip() for x in os.environ.get("YT_MCP_REMOTE_REDIRECT_URIS", "").split(",") if x.strip()]
+    if not redirects:
+        raise ValueError("Set exact MCP client redirect URIs")
+    for redirect in redirects:
+        uri = urlsplit(redirect)
+        if (uri.scheme != "https" or not uri.hostname or uri.username or uri.password
+                or uri.fragment or "*" in redirect or uri.port not in (None, 443)):
+            raise ValueError("Only exact HTTPS client redirect URIs are accepted")
+    return origin, subject, config, redirects
+
+
+def remote_options(registry=None):
+    origin, subject, config, redirects = remote_config()
+    signing = os.environ.get("YT_MCP_REMOTE_SIGNING_KEY", "")
+    if len(signing) < 43:
+        raise ValueError("Set a persistent high-entropy remote signing key")
+    selected = capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES"))
+    # The framework owns protocol endpoints, consent binding, signing and token storage.
+    # Its documented default encrypted disk store is namespaced by signing key.
     auth = GoogleProvider(
         client_id=config["client_id"], client_secret=config["client_secret"],
-        base_url=origin,
-        required_scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
+        base_url=origin, required_scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
+        jwt_signing_key=signing, allowed_client_redirect_uris=redirects,
+        require_authorization_consent=True, enable_cimd=True,
     )
-    return {"auth": auth, "middleware": [AuthMiddleware(auth=check)]}
+    return {"auth": auth, "middleware": [AuthMiddleware(auth=owner_check(
+        subject, allowed_tools(selected), registry))]}
