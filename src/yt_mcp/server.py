@@ -1,6 +1,7 @@
 """MCP entrypoint with local and explicitly enabled remote transports."""
 import argparse
 import logging
+import os
 import sys
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -75,9 +76,20 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     store.initialize()
     purge(store)
     if remote:
-        from yt_mcp.remote import remote_options
+        from fastmcp.types import Icon
 
-        mcp = FastMCP("YouTube MCP", **remote_options())
+        from yt_mcp.portal import attach_portal
+        from yt_mcp.portal_store import PortalStore
+        from yt_mcp.remote import remote_config, remote_options
+        from yt_mcp.remote_permissions import capabilities
+
+        origin, subject, config, _ = remote_config()
+        portal = PortalStore(store)
+        mcp = FastMCP("YouTube MCP", website_url=origin,
+                      icons=[Icon(src=origin + "/portal/logo.svg", mimeType="image/svg+xml")],
+                      **remote_options(portal))
+        attach_portal(mcp, store, portal, origin, subject, config,
+                      capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")))
     else:
         mcp = FastMCP("YouTube MCP")
     channels = Channels(store)
@@ -208,6 +220,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                      channel: str | None = None, video_id: str | None = None,
                      max_results: int = 50, start_index: int = 1) -> dict:
         """Fetch official channel analytics; presets include daily, retention and search terms."""
+        if remote and preset == "revenue_daily":
+            raise ValueError("Revenue analytics are local-only")
         selected = channels.resolve(channel)
         token = access_token(store, selected, MONETARY_SCOPE if preset == "revenue_daily" else ANALYTICS_SCOPE)
         with httpx.Client() as client:
@@ -458,6 +472,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                             title: str | None = None, description: str | None = None,
                             privacy: str | None = None) -> dict:
         """Prepare create, update, delete, add, remove or reorder; owner approval required."""
+        if remote and action in ("delete", "remove"):
+            raise ValueError("Destructive playlist actions are local-only")
         selected = channels.resolve(channel)
         token = access_token(store, selected, MANAGE_SCOPE)
         p = {"action": action, **channel_binding(selected)}
@@ -546,6 +562,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                caption_id: str | None = None, language: str | None = None,
                                name: str = "", draft: bool = False) -> dict:
         """Prepare thumbnail set, caption insert, replacement or deletion for owner approval."""
+        if remote and action == "caption_delete":
+            raise ValueError("Caption deletion is local-only")
         if action not in ("thumbnail", "caption_insert", "caption_replace", "caption_delete"):
             raise ValueError("Unsupported operation")
         selected = channels.resolve(channel)
@@ -814,7 +832,9 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                    channel: str | None = None, asset_id: str | None = None,
                                    timing_mode: str = "offsetFromStart", offset_ms: int = 0,
                                    duration_ms: int | None = None) -> dict:
-        """Prepare a banner upload, watermark upload or watermark removal for CLI approval."""
+        """Prepare a banner upload, watermark upload or watermark removal for owner approval."""
+        if remote and action == "watermark_unset":
+            raise ValueError("Watermark removal is local-only")
         if action not in ("banner_set", "watermark_set", "watermark_unset"):
             raise ValueError("Unsupported API operation; profile picture is Studio-only")
         selected = channels.resolve(channel)
@@ -1057,7 +1077,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         mcp = create_server(remote=True)
     except (ValueError, OSError):
         parser.error("Remote OAuth setup is missing or invalid; see docs/REMOTE_SETUP.md")
-    mcp.run(transport="http", host="127.0.0.1", port=args.port, path="/mcp", show_banner=False)
+    import uvicorn
+
+    from yt_mcp.http_guard import HTTPGuard
+    from yt_mcp.remote import remote_config
+
+    origin = remote_config()[0]
+    app = HTTPGuard(mcp.http_app(path="/mcp", transport="http", stateless_http=True), origin)
+    uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False)
 
 
 if __name__ == "__main__":

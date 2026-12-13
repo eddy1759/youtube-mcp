@@ -6,7 +6,7 @@ GROUPS = {
         "yt_find_viral_shorts", "yt_competitor_outliers", "yt_seo_audit", "yt_title_analysis",
     }),
     "analytics:read": frozenset({"yt_analytics", "yt_growth_context", "yt_growth_reach",
-                                 "yt_compare_growth_cohort", "yt_list_reporting", "yt_get_report_rows"}),
+                                 "yt_compare_growth_cohort"}),
     "channel:read": frozenset({"yt_list_channels", "yt_channel_profile", "yt_list_playlists",
                                "yt_list_comments", "yt_list_captions", "yt_list_videos", "yt_get_video"}),
     "keyword:read": frozenset({"yt_keyword_research", "yt_keyword_opportunity"}),
@@ -16,8 +16,7 @@ GROUPS = {
                                  "yt_compose_thumbnail", "yt_design_thumbnail", "yt_compose_branding",
                                  "yt_generate_narration", "yt_render_production",
                                  "yt_render_narrated_storyboard"}),
-    "videos:write": frozenset({"yt_prepare_video_update", "yt_prepare_media_write",
-                               "yt_prepare_localizations"}),
+    "videos:write": frozenset({"yt_prepare_video_update", "yt_prepare_media_write"}),
     "videos:publish": frozenset({"yt_prepare_private_upload", "yt_prepare_publish_workflow",
                                  "yt_prepare_visibility"}),
     "channel:write": frozenset({"yt_prepare_branding", "yt_prepare_branding_asset",
@@ -42,21 +41,3 @@ def capabilities(value: str | None) -> frozenset:
 def allowed_tools(selected):
     return CORE.union(*(GROUPS[key] for key in selected))
 
-
-def allowed_arguments(name, arguments, selected):
-    # Existing yt_analytics supports monetary presets. Never infer permission from its name.
-    if name == "yt_analytics":
-        return arguments.get("preset") not in ("revenue_daily",)
-    # Arbitrary report jobs may contain revenue; expose only to operators explicitly
-    # enabling an analytics profile after reviewing the connected report inventory.
-    if name in ("yt_get_report_rows", "yt_list_reporting"):
-        return False
-    if name == "yt_prepare_playlist":
-        return arguments.get("action") != "delete"
-    if name == "yt_prepare_comment":
-        return arguments.get("action") == "reply"
-    if name == "yt_prepare_media_write":
-        return arguments.get("action") in ("thumbnail", "caption_insert", "caption_replace")
-    if name == "yt_prepare_branding_asset":
-        return arguments.get("action") in ("banner_set", "watermark_set")
-    return True
