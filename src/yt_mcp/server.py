@@ -197,7 +197,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                   tags: list[str], category_id: str,
                                   made_for_kids: bool, contains_synthetic_media: bool,
                                   idempotency_key: str, channel: str | None = None) -> dict:
-        """Prepare a private upload. Owner must approve through the local CLI."""
+        """Prepare a private upload. Owner must approve through the browser portal or local CLI."""
         selected = channels.resolve(channel)
         asset = assets.get(asset_id)
         if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
@@ -438,7 +438,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                 category_id: str | None = None,
                                 language: str | None = None,
                                 audio_language: str | None = None) -> dict:
-        """Prepare a metadata edit with existing fields preserved. Requires owner CLI approval."""
+        """Prepare a metadata edit with existing fields preserved. Requires owner approval in the portal or CLI."""
         changes = {k: v for k, v in {"title": title, "description": description,
                    "tags": tags, "categoryId": category_id, "defaultLanguage": language,
                    "defaultAudioLanguage": audio_language}.items() if v is not None}
@@ -451,7 +451,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                               channel: str | None = None, publish_at: datetime | None = None,
                               made_for_kids: bool | None = None,
                               contains_synthetic_media: bool | None = None) -> dict:
-        """Prepare an exact visibility, scheduling or audience change for owner CLI approval."""
+        """Prepare an exact visibility or scheduling change for owner approval in the portal or CLI."""
         return prepare_video_change(video_id, channel, idempotency_key,
                                     lambda video: visibility_change(
                                         video, privacy, publish_at, made_for_kids,
@@ -520,7 +520,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_prepare_comment(action: str, comment_id: str, idempotency_key: str,
                            channel: str | None = None, text: str | None = None,
                            moderation_status: str | None = None, ban_author: bool = False) -> dict:
-        """Prepare reply, moderate or delete_own on an owned video's comment. CLI approval required."""
+        """Prepare an allowed comment reply for owner approval in the portal or CLI."""
         if action not in ("reply", "moderate", "delete_own"):
             raise ValueError("Unsupported comment action")
         assert_remote_action(remote, "yt_prepare_comment", action)
