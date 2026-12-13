@@ -3,6 +3,7 @@ import argparse
 import logging
 import signal
 import sys
+import time
 import threading
 import uuid
 from collections.abc import Callable
@@ -24,6 +25,7 @@ from yt_mcp.publishing import DeferredJob, upload_handler
 from yt_mcp.reporting import execute_reporting
 from yt_mcp.shorts import short_handler
 from yt_mcp.storyboard import storyboard_handler
+from yt_mcp.tracking import schedule_daily, tracking_handler
 from yt_mcp.transcription import transcription_handler
 from yt_mcp.upload import ReconciliationRequired
 from yt_mcp.video_writes import execute_video
@@ -119,7 +121,8 @@ def main() -> None:
                                                                 scope=ANALYTICS_SCOPE),
                             "branding_write": approved_handler(store, execute_branding),
                             "branding_asset_write": approved_handler(store, execute_branding_asset(assets)),
-                            "short": short_handler(assets)})
+                            "short": short_handler(assets),
+                            "competitor_snapshot": tracking_handler(store)})
     stop = threading.Event()
 
     def request_stop(signum, frame):
@@ -127,7 +130,11 @@ def main() -> None:
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
+    next_tracking = 0.0
     while not stop.is_set():
+        if time.monotonic() >= next_tracking:
+            schedule_daily(store)
+            next_tracking = time.monotonic() + 300
         processed = worker.run_once()
         if args.once:
             break

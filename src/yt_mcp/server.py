@@ -61,6 +61,7 @@ from yt_mcp.shorts import VIDEO_SUFFIXES, candidate_context, probe, validate_seg
 from yt_mcp.storyboard import prepare_storyboard
 from yt_mcp.templates import Templates
 from yt_mcp.thumbnail_design import design_thumbnail
+from yt_mcp.tracking import history, list_watch, purge
 from yt_mcp.transcription import configured_model
 from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
@@ -71,6 +72,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
+    purge(store)
     if remote:
         from yt_mcp.remote import remote_options
 
@@ -1008,6 +1010,18 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             return viral_shorts(YouTubeData(QuotaManager(store, selected["project_id"]), client),
                                 access_token(store, selected), query, days, min_views, limit,
                                 region, language, page_token, verified_video_ids)
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_competitor_watchlist(channel: str | None = None) -> list[dict]:
+        """List the owner's watched channels and purge expired history. Configure watchlist in CLI."""
+        return list_watch(store, channels.resolve(channel))
+
+    @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_competitor_history(target_id: str, channel: str | None = None) -> dict:
+        """Read observed daily competitor snapshots, subject to policy approval and expiry."""
+        return history(store, channels.resolve(channel), target_id)
 
     return mcp
 
