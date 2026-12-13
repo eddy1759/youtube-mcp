@@ -60,7 +60,7 @@ def provider_call(client, key, operation, payload, limit):
         raise ValueError("KEYWORD_PROVIDER_UNAVAILABLE") from None
     rows = result.get("results")
     if not isinstance(rows, (dict, list)):
-        raise ValueError("KEYWORD_PROVIDER_RESPONSE_INVALID")
+        raise TypeError("KEYWORD_PROVIDER_RESPONSE_INVALID")
     rows = rows.values() if isinstance(rows, dict) else rows
     return [normalize(row) for row in list(rows)[:limit] if isinstance(row, dict) and row.get("string")]
 
@@ -101,7 +101,8 @@ def tokens(value):
 
 
 def contains_phrase(text, keyword):
-    return f" {' '.join(tokens(keyword))} " in f" {' '.join(tokens(text))} "
+    words = tokens(keyword)
+    return bool(words) and f" {' '.join(words)} " in f" {' '.join(tokens(text))} "
 
 
 def competition_score(keyword, videos):

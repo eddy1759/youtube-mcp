@@ -57,6 +57,7 @@ from yt_mcp.research import (
     search_channels,
     search_topics,
 )
+from yt_mcp.seo import draft_audit, title_variants
 from yt_mcp.shorts import VIDEO_SUFFIXES, candidate_context, probe, validate_segment
 from yt_mcp.storyboard import prepare_storyboard
 from yt_mcp.templates import Templates
@@ -1022,6 +1023,18 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_competitor_history(target_id: str, channel: str | None = None) -> dict:
         """Read observed daily competitor snapshots, subject to policy approval and expiry."""
         return history(store, channels.resolve(channel), target_id)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_seo_audit(title: str, description: str, tags: list[str], keyword: str) -> dict:
+        """Score original user-authored draft metadata with an editorial checklist, not YouTube ranking. Do not submit API-derived metadata without applicable approval."""
+        return draft_audit(title, description, tags, keyword)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
+                           "idempotentHint": True, "openWorldHint": False})
+    def yt_title_analysis(titles: list[str], keyword: str) -> dict:
+        """Compare original draft title options; host AI supplies creative rewrites. Not a CTR prediction."""
+        return title_variants(titles, keyword)
 
     return mcp
 
