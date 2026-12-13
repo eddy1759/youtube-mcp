@@ -30,3 +30,30 @@ async def test_downstream_id_bound_to_verified_proxy_jwt(monkeypatch):
     assert result.claims["mcp_client_id"] == "claude-client"
     provider.owner_subject = "456"
     assert await provider.load_access_token("verified-proxy-token") is None
+
+
+def test_owner_check_enforces_subject_tool_and_per_client_capability(tmp_path):
+    from types import SimpleNamespace
+    from yt_mcp.db.store import Store
+    from yt_mcp.portal_store import PortalStore
+    from yt_mcp.remote import owner_check
+
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    portal = PortalStore(db)
+    portal.observe_client("client-a")
+    check = owner_check("123", {"yt_health", "yt_prepare_publish_workflow"},
+                        portal, frozenset({"research:read", "videos:publish"}))
+    def context(subject="123", client="client-a", tool="yt_health"):
+        return SimpleNamespace(token=SimpleNamespace(
+            claims={"sub": subject, "mcp_client_id": client}),
+            component=SimpleNamespace(name=tool))
+    assert check(context())
+    assert not check(context(subject="456"))
+    assert not check(context(tool="yt_prepare_publish_workflow"))
+    portal.set_grants("client-a", frozenset({"videos:publish"}),
+                      frozenset({"research:read", "videos:publish"}))
+    assert check(context(tool="yt_prepare_publish_workflow"))
+    assert not check(context(tool="yt_health"))
+    portal.block("client-a")
+    assert not check(context(tool="yt_prepare_publish_workflow"))

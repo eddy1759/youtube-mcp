@@ -8,6 +8,7 @@ from yt_mcp.db.store import Store
 from yt_mcp.http_guard import HTTPGuard
 from yt_mcp.portal import SESSION
 from yt_mcp.portal_store import PortalStore
+from yt_mcp.channels import Channels
 from yt_mcp.server import create_server
 
 
@@ -16,7 +17,7 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
     config = tmp_path / "web.json"
     config.write_text(json.dumps({"web": {"client_id": "test.apps.googleusercontent.com",
         "client_secret": "test-secret", "redirect_uris": [origin + "/auth/callback",
-                                                        origin + "/portal/callback"]}}))
+                                                        origin + "/portal/callback", origin + "/portal/channel/callback"]}}))
     for key, value in {"YT_MCP_ENABLE_REMOTE": "1", "YT_MCP_REMOTE_BASE_URL": origin,
                        "YT_MCP_REMOTE_OWNER_SUB": "123", "YT_MCP_REMOTE_CLIENT_SECRETS": str(config),
                        "YT_MCP_REMOTE_SIGNING_KEY": "test-key-" + "x"*50,
@@ -64,9 +65,22 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
                                follow_redirects=False)
         assert accepted.status_code == 303
         assert Approvals(db).inspect(target)["status"] == "approved"
+        channel = Channels(db).add(alias="main", youtube_id="UC123", title="My channel",
+                                   uploads_playlist_id="UU123", project_id="test-project")
+        portal.observe_client("dashboard-client", "Claude Desktop")
+        portal.record_grant("dashboard-client", "grant-dashboard")
+        dashboard = client.get("/portal")
+        assert "My channel" in dashboard.text
+        assert "Connect YouTube channel" in dashboard.text
+        assert "Permanently revoke" in dashboard.text
+        assert "Security activity" in dashboard.text
         assert portal.allow_client("test-client")
         result = client.post("/portal/block", data={"target": "test-client", "confirm": "BLOCK",
                                                     "csrf": csrf}, headers={"origin": origin},
                              follow_redirects=False)
         assert result.status_code == 303
         assert not portal.allow_client("test-client")
+        revoked_sessions = client.post("/portal/sessions/revoke",
+            data={"confirm": "REVOKE", "csrf": csrf}, headers={"origin": origin}, follow_redirects=False)
+        assert revoked_sessions.status_code == 303
+        assert portal.get(session, "123") is None
