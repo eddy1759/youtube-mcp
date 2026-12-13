@@ -124,3 +124,41 @@ async def test_temporary_block_prevents_refresh_without_permanently_revoking_gra
         await provider.exchange_refresh_token(client, object(), [])
     assert registry.is_blocked("client-block")
     assert registry.client_grants("client-block")[0]["revoked_at"] is None
+
+
+@pytest.mark.asyncio
+async def test_failed_grant_cleanup_is_visible_and_retryable(tmp_path):
+    from yt_mcp.db.store import Store
+    from yt_mcp.portal_store import PortalStore
+    from yt_mcp.remote import OwnerGoogleProvider
+
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    registry = PortalStore(db)
+    registry.observe_client("client-retry")
+    registry.record_grant("client-retry", "grant-retry")
+
+    class ClientStore:
+        async def delete(self, *, key):
+            return True
+
+    provider = object.__new__(OwnerGoogleProvider)
+    provider.registry = registry
+    provider._client_store = ClientStore()
+    attempts = 0
+
+    async def end(grant):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("temporary token-store failure")
+
+    provider._end_grant = end
+    first = await provider.revoke_registered_client("client-retry")
+    assert first["local_grant_cleanup_failures"] == 1
+    assert registry.is_blocked("client-retry")
+    assert registry.clients()[0]["active_grants"] == 1
+    second = await provider.revoke_registered_client("client-retry")
+    assert second["local_grant_cleanup_failures"] == 0
+    assert registry.clients()[0]["active_grants"] == 0
+    assert registry.is_blocked("client-retry")

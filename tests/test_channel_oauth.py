@@ -172,3 +172,17 @@ def test_channel_reauthorization_reuses_internal_identity_and_updates_scopes(mon
     assert len(Channels(db).list()) == 1
     assert UPLOAD_SCOPE in channel_status(db, result)["scopes"]
     assert portal.audit_events(5)[0]["event"] == "channel_reauthorized"
+
+
+def test_channel_disconnect_refuses_pending_approval(tmp_path):
+    from yt_mcp.approvals import Approvals
+
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    channel = Channels(db).add(alias="main", youtube_id="UC-main", title="Main",
+                               uploads_playlist_id="UU-main", project_id="project")
+    Approvals(db).prepare("private_upload", "pending-approval",
+                          {"channel_id": channel["id"], "visibility": "private"})
+    with pytest.raises(ValueError, match="CHANNEL_HAS_PENDING_APPROVALS"):
+        Channels(db).remove("main")
+    assert Channels(db).resolve("main")["id"] == channel["id"]
