@@ -451,11 +451,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                 if auth_provider is None:
                     raise ValueError("OAuth revocation is unavailable")
                 result = await auth_provider.revoke_registered_client(target)
-                if (result["upstream_revocation_failures"] or result["registration_cleanup_failed"]
-                        or result["local_grant_cleanup_failures"]):
+                if (result["registration_cleanup_failed"] or result["local_grant_cleanup_failures"]):
                     return html("Client revoked with warnings", '<section class="panel"><h1>Client access revoked locally.</h1>'
-                                '<p>Local authorization is denied. Some upstream cleanup did not complete. '
-                                'Review Google account access and the server logs before reconnecting this client.</p>'
+                                '<p>Local authorization is denied. Some local token-store cleanup did not complete. '
+                                'Review the server logs before reconnecting this client.</p>'
                                 '<a href="/portal">Back to workspace</a></section>')
             elif operation == "forget":
                 if fields.get("confirm", [""])[0] != "FORGET":
