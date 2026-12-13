@@ -75,6 +75,8 @@ class PortalStore:
             return False
         if not isinstance(grant_id, str) or not 1 <= len(grant_id) <= 256:
             return False
+        if client_name is not None and not isinstance(client_name, str):
+            client_name = None
         now = time.time()
         with self.store.transaction() as conn:
             row = conn.execute(
@@ -172,10 +174,12 @@ class PortalStore:
 
     @staticmethod
     def audit(conn, event, target):
+        now = time.time()
         conn.execute(
             "INSERT INTO portal_audit(event,target,occurred_at) VALUES (?,?,?)",
-            (event, target, time.time()),
+            (event, target, now),
         )
+        conn.execute("DELETE FROM portal_audit WHERE occurred_at<?", (now - 180 * 86400,))
 
     def audit_event(self, event, target):
         with self.store.transaction() as conn:
