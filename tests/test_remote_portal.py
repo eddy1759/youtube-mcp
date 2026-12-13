@@ -5,9 +5,9 @@ from starlette.testclient import TestClient
 from yt_mcp.approvals import Approvals
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
+from yt_mcp.http_guard import HTTPGuard
 from yt_mcp.portal import SESSION
 from yt_mcp.portal_store import PortalStore
-from yt_mcp.http_guard import HTTPGuard
 from yt_mcp.server import create_server
 
 
