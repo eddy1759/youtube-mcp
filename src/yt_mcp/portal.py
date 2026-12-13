@@ -215,7 +215,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_
             selected = set(fields.get("scope", []))
             if selected - CHANNEL_SCOPE_OPTIONS.keys():
                 raise ValueError("Invalid permission selection")
-            scopes = sorted(existing_scopes | {
+            optional_scopes = {scope for scope, _ in CHANNEL_SCOPE_OPTIONS.values()}
+            scopes = sorted((existing_scopes & optional_scopes) | {
                 CHANNEL_SCOPE_OPTIONS[key][0] for key in selected
             })
             state, browser, verifier, nonce = portal.begin(

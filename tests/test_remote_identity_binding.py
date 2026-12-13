@@ -57,3 +57,57 @@ def test_owner_check_enforces_subject_tool_and_per_client_capability(tmp_path):
     assert not check(context(tool="yt_research_topic"))
     portal.block("client-a")
     assert not check(context(tool="yt_prepare_publish_workflow"))
+
+
+@pytest.mark.asyncio
+async def test_permanent_client_revocation_ends_every_grant_even_if_google_fails(tmp_path):
+    from types import SimpleNamespace
+
+    from yt_mcp.db.store import Store
+    from yt_mcp.portal_store import PortalStore
+    from yt_mcp.remote import OwnerGoogleProvider
+
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    registry = PortalStore(db)
+    registry.observe_client("client-revoke", "Test client")
+    registry.record_grant("client-revoke", "grant-a")
+    registry.record_grant("client-revoke", "grant-b")
+
+    class ClientStore:
+        def __init__(self):
+            self.deleted = []
+
+        async def delete(self, *, key):
+            self.deleted.append(key)
+            return True
+
+    class UpstreamStore:
+        async def get(self, *, key):
+            return SimpleNamespace(refresh_token="refresh-" + key, access_token="access-" + key)
+
+    provider = object.__new__(OwnerGoogleProvider)
+    provider.registry = registry
+    provider._client_store = ClientStore()
+    provider._upstream_token_store = UpstreamStore()
+    ended = []
+    revoked = []
+
+    async def revoke(token):
+        revoked.append(token)
+        raise RuntimeError("Google unavailable")
+
+    async def end(grant):
+        ended.append(grant)
+
+    provider._revoke_upstream = revoke
+    provider._end_grant = end
+    result = await provider.revoke_registered_client("client-revoke")
+    assert result["locally_revoked"] is True
+    assert result["revoked_grants"] == 2
+    assert result["upstream_revocation_failures"] == 2
+    assert set(ended) == {"grant-a", "grant-b"}
+    assert set(revoked) == {"refresh-grant-a", "refresh-grant-b"}
+    assert provider._client_store.deleted == ["client-revoke"]
+    assert registry.is_blocked("client-revoke")
+    assert all(item["revoked_at"] is not None for item in registry.client_grants("client-revoke"))

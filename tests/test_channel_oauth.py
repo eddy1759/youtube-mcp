@@ -139,3 +139,35 @@ def test_channel_disconnect_refuses_unresolved_jobs(tmp_path):
     with pytest.raises(ValueError, match="CHANNEL_HAS_UNRESOLVED_JOBS"):
         Channels(db).remove("main")
     assert Channels(db).resolve("main")["id"] == channel["id"]
+
+def test_channel_reauthorization_reuses_internal_identity_and_updates_scopes(monkeypatch, tmp_path):
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    portal = PortalStore(db)
+    existing = Channels(db).add(alias="main", youtube_id="UC-main", title="Main channel",
+                                uploads_playlist_id="UU-main", project_id="youtube-project")
+    backend = FakeBackend()
+    old = Credentials(token="old-access", refresh_token="old-refresh",
+                      token_uri="https://oauth2.googleapis.com/token", client_id="web-client",
+                      client_secret="secret", scopes=[SCOPE])
+    backend.set_password(SERVICE, existing["id"], old.to_json())
+    state, browser, _, _ = portal.begin("channel", {
+        "alias": "main", "scopes": [UPLOAD_SCOPE], "mode": "reauthorize"
+    })
+    transaction = portal.consume(state, browser, purpose="channel")
+    monkeypatch.setattr(channel_oauth, "os_keyring", lambda: backend)
+    monkeypatch.setattr(channel_oauth.httpx, "Client", FakeHTTPClient)
+    monkeypatch.setattr(channel_oauth.id_token, "verify_oauth2_token",
+                        lambda token, request, audience: {
+                            "sub": "owner-123", "nonce": transaction["nonce"], "email_verified": True
+                        })
+    monkeypatch.setattr(channel_oauth.YouTubeData, "discover_channel",
+                        lambda self, token: {"youtube_id": "UC-main", "title": "Main channel",
+                                             "uploads_playlist_id": "UU-main"})
+    result = complete_channel_link(db, portal,
+        {"client_id": "web-client", "client_secret": "secret", "project_id": "other-project"},
+        "https://mcp.example", "owner-123", "code", transaction)
+    assert result["id"] == existing["id"]
+    assert len(Channels(db).list()) == 1
+    assert UPLOAD_SCOPE in channel_status(db, result)["scopes"]
+    assert portal.audit_events(5)[0]["event"] == "channel_reauthorized"
