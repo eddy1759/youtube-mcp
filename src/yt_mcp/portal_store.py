@@ -179,6 +179,10 @@ class PortalStore:
             (event, target, time.time()),
         )
 
+    def audit_event(self, event, target):
+        with self.store.transaction() as conn:
+            self.audit(conn, event, target)
+
     def audit_events(self, limit=30):
         if not 1 <= limit <= 100:
             raise ValueError("Invalid audit limit")

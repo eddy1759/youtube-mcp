@@ -161,6 +161,8 @@ def remote_config():
         raise ValueError("OAuth callback must match remote origin")
     if f"{origin}/portal/callback" not in config.get("redirect_uris", []):
         raise ValueError("Register the separate portal callback")
+    if f"{origin}/portal/channel/callback" not in config.get("redirect_uris", []):
+        raise ValueError("Register the channel authorization callback")
     redirects = [x.strip() for x in os.environ.get("YT_MCP_REMOTE_REDIRECT_URIS", "").split(",") if x.strip()]
     if not redirects:
         raise ValueError("Set exact MCP client redirect URIs")

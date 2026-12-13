@@ -1,9 +1,7 @@
 """Owner-authorized browser linking and revocation of YouTube channel credentials."""
 import json
-import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from urllib.parse import urlencode
 
 import httpx
@@ -15,7 +13,6 @@ from yt_mcp.auth import (
     ANALYTICS_SCOPE, MANAGE_SCOPE, MONETARY_SCOPE, SERVICE, SCOPE, UPLOAD_SCOPE, os_keyring,
 )
 from yt_mcp.channels import ALIAS, Channels
-from yt_mcp.mutations import channel_binding
 from yt_mcp.quota import QuotaManager
 from yt_mcp.youtube import YouTubeData
 

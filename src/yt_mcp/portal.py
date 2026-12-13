@@ -1,4 +1,4 @@
-"""Owner browser login, operation review and local client blocking; separate from MCP OAuth."""
+"""Owner browser login, channel administration, client revocation and operation review."""
 import base64
 import hashlib
 import hmac
@@ -15,12 +15,16 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from yt_mcp.approvals import Approvals
+from yt_mcp.channel_oauth import (
+    CHANNEL_SCOPE_OPTIONS, authorization_url, channel_status, complete_channel_link, disconnect_channel,
+)
 from yt_mcp.channels import Channels
 from yt_mcp.portal_ui import CSS, LOGO, form, hidden, page
 from yt_mcp.remote_permissions import DEFAULT
 
 SESSION = "__Host-yt-mcp-session"
 LOGIN = "__Host-yt-mcp-login"
+CHANNEL_LOGIN = "__Host-yt-mcp-channel-login"
 
 
 def html(title, body, status=200):
@@ -35,6 +39,10 @@ def html(title, body, status=200):
 def cookie(response, key, value, age):
     response.set_cookie(key, value, max_age=age, secure=True, httponly=True,
                         samesite="lax", path="/")
+
+
+def clear_cookie(response, key):
+    response.delete_cookie(key, path="/", secure=True, httponly=True, samesite="lax")
 
 
 def verify_google(config, origin, code, login, owner):
@@ -55,17 +63,34 @@ def verify_google(config, origin, code, login, owner):
         raise ValueError("Account not authorized")
 
 
-def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
+def attach_portal(mcp, store, portal, origin, owner, config, capabilities, auth_provider=None):
     def session(request):
         return portal.get(request.cookies.get(SESSION), owner)
 
     def signin():
         return html("Sign in", '<section class="panel narrow"><div class="eyebrow">Owner access</div>'
                     '<h1>Connect your workspace.</h1><p>Sign in with the designated Google owner account '
-                    'to manage connections and review requested actions.</p>'
+                    'to manage channels, connected AI clients and requested operations.</p>'
                     '<a class="button" href="/portal/login">Continue with Google</a>'
-                    '<p class="small">Your Google password is never collected here. '
-                    'YouTube access tokens stay in the local credential vault.</p></section>')
+                    '<p class="small">Your Google password is never collected here. YouTube access tokens '
+                    'stay in the local operating-system credential vault.</p></section>')
+
+    async def read_owner_form(request, current, allowed_fields, multi_fields=()):
+        if not current or request.headers.get("origin") != origin:
+            raise ValueError("Owner session and same-origin request required")
+        if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
+            raise ValueError("Invalid form content type")
+        data = await request.body()
+        if len(data) > 16384:
+            raise ValueError("Form too large")
+        fields = parse_qs(data.decode(), max_num_fields=32, strict_parsing=True)
+        if set(fields) - set(allowed_fields):
+            raise ValueError("Unexpected form field")
+        if any(len(values) != 1 for key, values in fields.items() if key not in multi_fields):
+            raise ValueError("Duplicate form field")
+        if not hmac.compare_digest(fields.get("csrf", [""])[0], current["csrf"]):
+            raise ValueError("Invalid CSRF token")
+        return fields
 
     @mcp.custom_route("/", methods=["GET"])
     async def home(request):
@@ -92,26 +117,26 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
         return html("Setup", '<section class="panel"><h1>Connect an AI client</h1>'
                     f'<p>Use <code>{escape(origin)}/mcp</code> as the remote server URL.</p>'
                     '<p>Complete the client consent screen and Google login. The owner portal is a separate '
-                    'browser session. Enabled tools depend on the server operator configuration. '
-                    'Review publishing approvals here; local channel authorization remains a CLI operation.</p>'
+                    'browser session. Use Workspace to connect YouTube channels, manage AI client access and '
+                    'review exact publishing operations.</p>'
                     '<a href="https://github.com/eddy1759/youtube-mcp">Repository and setup guide</a></section>')
 
     @mcp.custom_route("/portal/privacy", methods=["GET"])
     async def privacy(request):
         return html("Privacy", '<section class="panel"><h1>Privacy</h1><p>This self-hosted workspace '
                     'uses Google identity for login and separately authorized YouTube API access. '
-                    'Browser login stores short-lived hashed sessions; MCP tokens are managed by the OAuth '
-                    'provider. Requested operations and access-control events are recorded locally. '
-                    'Optional external keyword or transcription services require operator setup. '
-                    'Disconnect clients or contact the workspace owner to request removal of local data.</p>'
+                    'Browser login stores hashed, short-lived sessions; MCP tokens are managed by the '
+                    'OAuth provider. YouTube refresh tokens are stored in the local OS credential vault. '
+                    'Requested operations and access-control events are recorded locally. Optional external '
+                    'keyword or transcription services require operator setup.</p>'
                     '<p>This is an operator-facing privacy notice, not a public-service compliance certification.</p></section>')
 
     @mcp.custom_route("/portal/terms", methods=["GET"])
     async def terms(request):
         return html("Terms", '<section class="panel"><h1>Workspace terms</h1><p>Use only channels and media '
-                    'you are authorized to access. Review publishing operations before approval. '
-                    'Follow YouTube policies and applicable content rights. Research estimates are not '
-                    'official guarantees. This self-hosted development preview is not a public service.</p></section>')
+                    'you are authorized to access. Review publishing operations before approval. Follow '
+                    'YouTube policies and applicable content rights. Research estimates are not official '
+                    'guarantees. This self-hosted development preview is not a public service.</p></section>')
 
     @mcp.custom_route("/portal/login", methods=["GET"])
     async def login(request):
@@ -136,14 +161,67 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
             transaction = portal.consume(state, request.cookies.get(LOGIN, ""))
             await run_in_threadpool(verify_google, config, origin, code, transaction, owner)
         except (ValueError, TypeError, httpx.HTTPError, GoogleAuthError, RuntimeError, KeyError):
-            return html("Access denied", '<section class="panel narrow"><h1>Connection not authorized.</h1>'
-                        '<p>Use the designated owner account and start a fresh sign-in.</p>'
-                        '<a class="button" href="/portal">Try again</a></section>', 403)
+            response = html("Access denied", '<section class="panel narrow"><h1>Connection not authorized.</h1>'
+                            '<p>Use the designated owner account and start a fresh sign-in.</p>'
+                            '<a class="button" href="/portal">Try again</a></section>', 403)
+            clear_cookie(response, LOGIN)
+            return response
         portal.logout(request.cookies.get(SESSION, ""))
         response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
         cookie(response, SESSION, portal.session(owner), 1800)
-        cookie(response, LOGIN, "", 0)
+        clear_cookie(response, LOGIN)
         return response
+
+    @mcp.custom_route("/portal/channels/connect", methods=["POST"])
+    async def channel_connect(request):
+        current = session(request)
+        try:
+            fields = await read_owner_form(request, current, {"csrf", "alias", "scope"}, {"scope"})
+            alias = fields.get("alias", [""])[0].strip()
+            if not alias or len(alias) > 64 or not alias.replace("-", "a").replace("_", "a").isalnum():
+                raise ValueError("Use a lowercase channel alias containing letters, numbers, dashes or underscores")
+            requested_keys = fields.get("scope", [])
+            if len(requested_keys) != len(set(requested_keys)) or set(requested_keys) - CHANNEL_SCOPE_OPTIONS.keys():
+                raise ValueError("Invalid permission selection")
+            if any(c["alias"] == alias for c in Channels(store).list()):
+                raise ValueError("That channel alias is already in use")
+            scopes = [CHANNEL_SCOPE_OPTIONS[key][0] for key in requested_keys]
+            state, browser, verifier, nonce = portal.begin(
+                "channel", {"alias": alias, "scopes": scopes}
+            )
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+            target = authorization_url(config, origin, state, nonce, challenge, scopes)
+            response = RedirectResponse(target, 303, headers={"Cache-Control": "no-store",
+                                                               "Referrer-Policy": "no-referrer"})
+            cookie(response, CHANNEL_LOGIN, browser, 300)
+            return response
+        except (ValueError, KeyError, UnicodeError):
+            return html("Channel not connected", '<section class="panel"><h1>Could not start channel connection.</h1>'
+                        '<p>Check the alias and requested permissions, then try again.</p>'
+                        '<a href="/portal">Back to workspace</a></section>', 400)
+
+    @mcp.custom_route("/portal/channel/callback", methods=["GET"])
+    async def channel_callback(request):
+        try:
+            code = request.query_params.get("code", "")
+            state = request.query_params.get("state", "")
+            if not code or len(code) > 4096 or not state:
+                raise ValueError("Missing channel authorization parameters")
+            transaction = portal.consume(
+                state, request.cookies.get(CHANNEL_LOGIN, ""), purpose="channel"
+            )
+            channel = await run_in_threadpool(
+                complete_channel_link, store, portal, config, origin, owner, code, transaction
+            )
+            response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
+            clear_cookie(response, CHANNEL_LOGIN)
+            return response
+        except Exception:  # noqa: BLE001 - never render provider error details or tokens
+            response = html("Channel not connected", '<section class="panel"><h1>Channel connection failed.</h1>'
+                            '<p>Start a new connection and verify the selected Google account and permissions.</p>'
+                            '<a href="/portal">Back to workspace</a></section>', 400)
+            clear_cookie(response, CHANNEL_LOGIN)
+            return response
 
     def grant_form(client, csrf):
         granted = set(json.loads(client["capabilities_json"])) if client["capabilities_json"] is not None else DEFAULT
@@ -156,7 +234,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
         return ('<form method="post" action="/portal/grants">' + hidden("csrf", csrf)
                 + hidden("target", client["client_id"]) + inputs
                 + '<label>Type GRANTS to confirm<input name="confirm" required autocomplete="off"></label>'
-                '<button class="secondary">Update access</button></form>')
+                '<button class="secondary" type="submit">Update access</button></form>')
 
     @mcp.custom_route("/portal", methods=["GET"])
     async def dashboard(request):
@@ -164,31 +242,96 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
         if not current:
             return signin()
         csrf = current["csrf"]
-        channel_rows = "".join('<div class="row"><span>' + escape(c["title"]) + '</span><code>'
-                               + escape(c["alias"]) + '</code></div>' for c in Channels(store).list())
-        client_rows = "".join('<div class="card"><code>' + escape(c["client_id"]) + '</code><p>'
-                              + ("Blocked" if c["blocked"] else "Observed MCP client") + '</p>'
-                              + ("" if c["blocked"] else grant_form(c, csrf))
-                              + ("" if c["blocked"] else form("/portal/block", csrf, c["client_id"],
-                                                               "Block client", "BLOCK"))
-                              + '</div>' for c in portal.clients())
+
+        channel_rows = []
+        for channel in Channels(store).list():
+            status = channel_status(channel)
+            scope_text = ", ".join(scope.rsplit("/", 1)[-1] for scope in status["scopes"]) or "No scopes detected"
+            default = '<span class="pill">Default channel</span>' if channel["is_default"] else form(
+                "/portal/channel-default", csrf, channel["alias"], "Make default", "DEFAULT"
+            )
+            channel_rows.append(
+                '<div class="card"><div class="row"><div><h2>' + escape(channel["title"]) + '</h2>'
+                '<p><code>' + escape(channel["alias"]) + '</code> · ' + escape(channel["youtube_id"]) + '</p>'
+                '<p class="small">Credential status: ' + escape(status["status"]) + '</p>'
+                '<p class="small">Permissions: ' + escape(scope_text) + '</p></div>' + default + '</div>'
+                + form("/portal/channel-disconnect", csrf, channel["alias"], "Disconnect channel", "DISCONNECT")
+                + '</div>'
+            )
+        scope_inputs = "".join(
+            '<label class="row"><span>' + escape(label) + '</span><input type="checkbox" name="scope" value="'
+            + escape(key) + '"></label>' for key, (_, label) in CHANNEL_SCOPE_OPTIONS.items()
+        )
+        channel_connect_form = (
+            '<form method="post" action="/portal/channels/connect">' + hidden("csrf", csrf)
+            + '<label>Channel alias<input name="alias" required maxlength="64" pattern="[a-z0-9][a-z0-9_-]{0,63}"></label>'
+            + '<p class="small">Read-only access is always included. Select additional permissions only when needed.</p>'
+            + scope_inputs + '<button type="submit">Connect YouTube channel</button></form>'
+        )
+
+        client_cards = []
+        for client in portal.clients():
+            client_id = client["client_id"]
+            name = client["client_name"] or "Unidentified MCP client"
+            revoked = client["revoked_at"] is not None
+            blocked = bool(client["blocked"])
+            state = "Permanently revoked" if revoked else "Temporarily blocked" if blocked else "Active"
+            controls = ""
+            if revoked:
+                controls = form("/portal/forget", csrf, client_id, "Forget revoked client", "FORGET")
+            elif blocked:
+                controls = form("/portal/unblock", csrf, client_id, "Restore temporary access", "UNBLOCK")
+                controls += form("/portal/revoke", csrf, client_id, "Permanently revoke", "REVOKE")
+            else:
+                controls = grant_form(client, csrf)
+                controls += form("/portal/block", csrf, client_id, "Temporarily block", "BLOCK")
+                controls += form("/portal/revoke", csrf, client_id, "Revoke tokens and access", "REVOKE")
+            client_cards.append(
+                '<div class="card"><h2>' + escape(name) + '</h2><code>' + escape(client_id) + '</code>'
+                + '<p>Status: ' + escape(state) + ' · Active grants: '
+                + str(client["active_grants"]) + '</p><p class="small">Last seen: '
+                + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(client["last_seen"])) + '</p>'
+                + controls + '</div>'
+            )
+
         with store.connection() as conn:
-            rows = conn.execute("SELECT id,job_kind,expires_at FROM approvals WHERE status='pending'"
-                                " AND expires_at>? ORDER BY created_at DESC LIMIT 50", (time.time(),)).fetchall()
-        approvals = "".join(f'<div class="row"><span>{escape(r["job_kind"])}</span>'
-                            f'<a href="/portal/approval/{escape(r["id"])}">Review request</a></div>' for r in rows)
-        permissions = "".join(f'<span class="pill">{escape(p)}</span> ' for p in sorted(capabilities))
+            rows = conn.execute(
+                "SELECT id,job_kind,expires_at FROM approvals WHERE status='pending' "
+                "AND expires_at>? ORDER BY created_at DESC LIMIT 50", (time.time(),)
+            ).fetchall()
+        approvals = "".join(
+            f'<div class="row"><span>{escape(row["job_kind"])}</span>'
+            f'<a href="/portal/approval/{escape(row["id"])}">Review request</a></div>' for row in rows
+        )
+        permission_pills = "".join(
+            f'<span class="pill">{escape(capability)}</span> ' for capability in sorted(capabilities)
+        )
+        active_sessions = portal.active_sessions(owner)
+        events = portal.audit_events(25)
+        audit_rows = "".join(
+            '<div class="row"><span>' + escape(event["event"]) + '</span><code>'
+            + escape(event["target"][:120]) + '</code><span class="small">'
+            + time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(event["occurred_at"])) + '</span></div>'
+            for event in events
+        )
         return html("Workspace", '<div class="hero"><div class="eyebrow">Authenticated owner</div>'
-                    '<h1>Your creator workspace.</h1><p>Review access and pending operations.</p>'
-                    + permissions + '</div><section class="panel"><h2>Connected YouTube channels</h2>'
-                    + (channel_rows or '<p>No channels connected. Use the local CLI.</p>')
+                    '<h1>Your creator workspace.</h1><p>Manage connected channels, AI client privileges and approvals.</p>'
+                    + permission_pills + '</div><section class="panel"><h2>Connected YouTube channels</h2>'
+                    + ("".join(channel_rows) or '<p>No channels connected yet.</p>') + channel_connect_form
                     + '</section><section class="panel"><h2>Pending approvals</h2>'
                     + (approvals or '<p>No pending requests.</p>') + '</section>'
-                    '<section class="panel"><h2>Observed AI clients</h2><p>Blocking denies subsequent MCP '
-                    'tool access for this client ID. It does not revoke Google YouTube credentials.</p>'
-                    + (client_rows or '<p>No authenticated client calls yet.</p>') + '</section>'
-                    '<form method="post" action="/portal/logout">' + hidden("csrf", csrf)
-                    + '<button class="secondary">Sign out</button></form>')
+                    + '<section class="panel"><h2>AI client access</h2><p>Permanent revocation ends local OAuth grants, '
+                    'attempts Google token revocation and requires the client to authorize again. Temporary blocking '
+                    'can be reversed.</p>' + ("".join(client_cards) or '<p>No registered clients yet.</p>')
+                    + '</section><section class="panel"><h2>Browser sessions</h2><p>'
+                    + str(len(active_sessions)) + ' active owner sessions. Sessions expire after 30 minutes.</p>'
+                    + '<form method="post" action="/portal/sessions/revoke">' + hidden("csrf", csrf)
+                    + '<label>Type REVOKE to sign out every browser session<input name="confirm" required></label>'
+                    + '<button class="danger" type="submit">Revoke all browser sessions</button></form></section>'
+                    + '<section class="panel"><h2>Security activity</h2>'
+                    + (audit_rows or '<p>No administrative activity recorded.</p>') + '</section>'
+                    + '<form method="post" action="/portal/logout">' + hidden("csrf", csrf)
+                    + '<button class="secondary" type="submit">Sign out this browser</button></form>')
 
     @mcp.custom_route("/portal/approval/{approval_id}", methods=["GET"])
     async def review(request):
@@ -210,49 +353,83 @@ def attach_portal(mcp, store, portal, origin, owner, config, capabilities):
 
     async def action(request, operation):
         current = session(request)
-        if not current or request.headers.get("origin") != origin:
-            return html("Denied", "<p>Owner session and same-origin request required.</p>", 403)
-        if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
-            return html("Denied", "<p>Invalid form.</p>", 400)
-        data = await request.body()
-        if len(data) > 8192:
-            return html("Denied", "<p>Form too large.</p>", 413)
         try:
-            fields = parse_qs(data.decode(), max_num_fields=32, strict_parsing=True)
-            if any(len(v) != 1 for k, v in fields.items() if k != "capability"):
-                raise ValueError("Duplicate field")
-            if not hmac.compare_digest(fields.get("csrf", [""])[0], current["csrf"]):
-                raise ValueError("Invalid CSRF")
+            multi = {"capability"} if operation == "grants" else set()
+            allowed = {"csrf"}
+            if operation not in ("logout", "sessions"):
+                allowed.update({"target", "confirm"})
+            elif operation == "sessions":
+                allowed.add("confirm")
+            if operation == "grants":
+                allowed.add("capability")
+            fields = await read_owner_form(request, current, allowed, multi)
             if operation == "logout":
-                portal.logout(request.cookies[SESSION])
-                response = RedirectResponse("/portal", 303)
-                cookie(response, SESSION, "", 0)
+                portal.logout(request.cookies.get(SESSION, ""))
+                response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
+                clear_cookie(response, SESSION)
+                return response
+            if operation == "sessions":
+                if fields.get("confirm", [""])[0] != "REVOKE":
+                    raise ValueError("Confirmation required")
+                portal.revoke_sessions(owner)
+                response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
+                clear_cookie(response, SESSION)
                 return response
             target = fields["target"][0]
-            if fields.get("confirm", [""])[0] != operation.upper():
-                raise ValueError("Confirmation required")
             if operation == "approve":
+                if fields.get("confirm", [""])[0] != "APPROVE":
+                    raise ValueError("Confirmation required")
                 Approvals(store).approve(target, actor="browser_owner")
             elif operation == "grants":
+                if fields.get("confirm", [""])[0] != "GRANTS":
+                    raise ValueError("Confirmation required")
                 portal.set_grants(target, frozenset(fields.get("capability", [])), capabilities)
-            else:
+            elif operation == "block":
+                if fields.get("confirm", [""])[0] != "BLOCK":
+                    raise ValueError("Confirmation required")
                 portal.block(target)
+            elif operation == "unblock":
+                if fields.get("confirm", [""])[0] != "UNBLOCK":
+                    raise ValueError("Confirmation required")
+                portal.unblock(target)
+            elif operation == "revoke":
+                if fields.get("confirm", [""])[0] != "REVOKE":
+                    raise ValueError("Confirmation required")
+                if auth_provider is None:
+                    raise ValueError("OAuth revocation is unavailable")
+                await auth_provider.revoke_registered_client(target)
+            elif operation == "forget":
+                if fields.get("confirm", [""])[0] != "FORGET":
+                    raise ValueError("Confirmation required")
+                portal.forget_client(target)
+            elif operation == "channel_default":
+                if fields.get("confirm", [""])[0] != "DEFAULT":
+                    raise ValueError("Confirmation required")
+                Channels(store).set_default(target)
+                portal.audit_event("channel_default_changed", target)
+            elif operation == "channel_disconnect":
+                if fields.get("confirm", [""])[0] != "DISCONNECT":
+                    raise ValueError("Confirmation required")
+                result = await run_in_threadpool(disconnect_channel, store, target)
+                portal.audit_event("channel_disconnected", target)
+                if not result["credential_removed"]:
+                    raise ValueError("Channel detached, but OS credential cleanup needs attention")
+            else:
+                raise ValueError("Unsupported owner action")
         except (ValueError, KeyError, UnicodeError):
-            return html("Not completed", "<p>Request expired or invalid. Review it again.</p>", 400)
+            return html("Not completed", '<section class="panel"><h1>Action not completed.</h1>'
+                        '<p>The request may have expired, the item may no longer be available, or confirmation failed.</p>'
+                        '<a href="/portal">Return to workspace</a></section>', 400)
         return RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
 
-    @mcp.custom_route("/portal/approve", methods=["POST"])
-    async def approve(request):
-        return await action(request, "approve")
-
-    @mcp.custom_route("/portal/block", methods=["POST"])
-    async def block(request):
-        return await action(request, "block")
-
-    @mcp.custom_route("/portal/grants", methods=["POST"])
-    async def grants(request):
-        return await action(request, "grants")
-
-    @mcp.custom_route("/portal/logout", methods=["POST"])
-    async def logout(request):
-        return await action(request, "logout")
+    for route, operation in (
+        ("/portal/approve", "approve"), ("/portal/block", "block"),
+        ("/portal/unblock", "unblock"), ("/portal/revoke", "revoke"),
+        ("/portal/forget", "forget"), ("/portal/grants", "grants"),
+        ("/portal/channel-default", "channel_default"),
+        ("/portal/channel-disconnect", "channel_disconnect"),
+        ("/portal/sessions/revoke", "sessions"), ("/portal/logout", "logout"),
+    ):
+        async def handler(request, op=operation):
+            return await action(request, op)
+        mcp.custom_route(route, methods=["POST"])(handler)
