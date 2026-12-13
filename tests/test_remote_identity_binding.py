@@ -111,3 +111,38 @@ async def test_permanent_client_revocation_ends_every_grant_even_if_google_fails
     assert provider._client_store.deleted == ["client-revoke"]
     assert registry.is_blocked("client-revoke")
     assert all(item["revoked_at"] is not None for item in registry.client_grants("client-revoke"))
+
+@pytest.mark.asyncio
+async def test_temporary_block_prevents_refresh_without_permanently_revoking_grant(tmp_path):
+    from yt_mcp.db.store import Store
+    from yt_mcp.portal_store import PortalStore
+    from yt_mcp.remote import OwnerGoogleProvider
+    from mcp.server.auth.provider import TokenError
+
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    registry = PortalStore(db)
+    registry.observe_client("client-block")
+    registry.record_grant("client-block", "grant-existing")
+    registry.block("client-block")
+    provider = object.__new__(OwnerGoogleProvider)
+    provider.registry = registry
+
+    class NoRefresh:
+        async def exchange_refresh_token(self, *args):
+            raise AssertionError("Upstream refresh must not be attempted while blocked")
+
+    # A subclass method must reject before calling the upstream implementation.
+    provider.__class__ = type("BlockedProvider", (OwnerGoogleProvider,), {
+        "_exchange_parent": NoRefresh().exchange_refresh_token
+    })
+    async def parent(*args):
+        raise AssertionError("Upstream refresh must not be attempted while blocked")
+    provider.exchange_refresh_token = OwnerGoogleProvider.exchange_refresh_token.__get__(provider)
+    with pytest.raises(TokenError):
+        await provider.exchange_refresh_token(
+            type("Client", (), {"client_id": "client-block"})(),
+            object(), [],
+        )
+    assert registry.is_blocked("client-block")
+    assert registry.client_grants("client-block")[0]["revoked_at"] is None

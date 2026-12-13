@@ -57,11 +57,15 @@ class OwnerGoogleProvider(GoogleProvider):
             raise TokenError("invalid_grant", "This OAuth client has been revoked")
 
     async def exchange_authorization_code(self, client, authorization_code):
+        if self.registry and client.client_id and self.registry.is_blocked(client.client_id):
+            raise TokenError("invalid_grant", "This OAuth client is blocked or revoked")
         token = await super().exchange_authorization_code(client, authorization_code)
         await self._record_client_grant(client, token)
         return token
 
     async def exchange_refresh_token(self, client, refresh_token, scopes):
+        if self.registry and client.client_id and self.registry.is_blocked(client.client_id):
+            raise TokenError("invalid_grant", "This OAuth client is blocked or revoked")
         token = await super().exchange_refresh_token(client, refresh_token, scopes)
         await self._record_client_grant(client, token)
         return token
@@ -87,7 +91,12 @@ class OwnerGoogleProvider(GoogleProvider):
         grant_ids = self.registry.revoke_client(client_id)
         # Delete DCR registration too. CIMD IDs may not be persisted here; the
         # durable revoked-client record still blocks them at the MCP boundary.
-        await self._client_store.delete(key=client_id)
+        registration_cleanup_failed = False
+        try:
+            await self._client_store.delete(key=client_id)
+        except Exception:  # noqa: BLE001 - the durable registry denial remains authoritative
+            registration_cleanup_failed = True
+            logger.warning("OAuth client registration cleanup failed; durable client revocation remains active")
         failures = 0
         for grant_id in grant_ids:
             upstream = await self._upstream_token_store.get(key=grant_id)
@@ -103,6 +112,7 @@ class OwnerGoogleProvider(GoogleProvider):
             "locally_revoked": True,
             "revoked_grants": len(grant_ids),
             "upstream_revocation_failures": failures,
+            "registration_cleanup_failed": registration_cleanup_failed,
             "requires_reauthorization": True,
         }
 
