@@ -41,3 +41,50 @@ def test_new_client_has_no_write_access_until_owner_grants(tmp_path):
         portal.set_grants("c", frozenset({"media:generate"}), ceiling)
     portal.block("c")
     assert not portal.allow_client("c", "yt_health", ceiling)
+
+def test_client_registration_grants_and_irreversible_revocation(tmp_path):
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    portal = PortalStore(db)
+    portal.observe_client("client-1", "Claude Desktop")
+    assert portal.allow_client("client-1", "yt_health", frozenset({"research:read"}))
+    assert portal.record_grant("client-1", "grant-1", "Claude Desktop")
+    assert portal.record_grant("client-1", "grant-2", "Claude Desktop")
+    grants = portal.revoke_client("client-1")
+    assert set(grants) == {"grant-1", "grant-2"}
+    assert not portal.allow_client("client-1", "yt_health", frozenset({"research:read"}))
+    assert not portal.record_grant("client-1", "grant-3")
+    with pytest.raises(ValueError):
+        portal.set_grants("client-1", frozenset({"research:read"}), frozenset({"research:read"}))
+    portal.mark_grant_revoked("client-1", "grant-1")
+    assert portal.client_grants("client-1")[0]["revoked_at"] is not None
+    with pytest.raises(ValueError):
+        portal.unblock("client-1")
+    portal.forget_client("client-1")
+    assert portal.clients() == []
+
+
+def test_temporary_block_can_be_reversed_but_revocation_cannot(tmp_path):
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    portal = PortalStore(db)
+    portal.observe_client("client-2")
+    portal.block("client-2")
+    assert not portal.allow_client("client-2", "yt_health", frozenset())
+    portal.unblock("client-2")
+    assert portal.allow_client("client-2", "yt_health", frozenset())
+    portal.revoke_client("client-2")
+    with pytest.raises(ValueError):
+        portal.unblock("client-2")
+
+
+def test_owner_sessions_are_expiring_and_revoke_all(tmp_path):
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    portal = PortalStore(db)
+    token = portal.session("owner")
+    assert len(portal.active_sessions("owner")) == 1
+    assert portal.get(token, "owner")
+    assert portal.revoke_sessions("owner") == 1
+    assert portal.get(token, "owner") is None
+    assert portal.active_sessions("owner") == []

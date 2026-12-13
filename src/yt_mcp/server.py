@@ -81,15 +81,17 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         from yt_mcp.portal import attach_portal
         from yt_mcp.portal_store import PortalStore
         from yt_mcp.remote import remote_config, remote_options
-        from yt_mcp.remote_permissions import capabilities
+        from yt_mcp.remote_permissions import assert_remote_action, capabilities
 
         origin, subject, config, _ = remote_config()
         portal = PortalStore(store)
+        auth_options = remote_options(portal)
         mcp = FastMCP("YouTube MCP", website_url=origin,
                       icons=[Icon(src=origin + "/portal/logo.svg", mimeType="image/svg+xml")],
-                      **remote_options(portal))
+                      **auth_options)
         attach_portal(mcp, store, portal, origin, subject, config,
-                      capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")))
+                      capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")),
+                      auth_provider=auth_options["auth"])
     else:
         mcp = FastMCP("YouTube MCP")
     channels = Channels(store)
@@ -472,8 +474,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                             title: str | None = None, description: str | None = None,
                             privacy: str | None = None) -> dict:
         """Prepare create, update, delete, add, remove or reorder; owner approval required."""
-        if remote and action in ("delete", "remove"):
-            raise ValueError("Destructive playlist actions are local-only")
+        assert_remote_action(remote, "yt_prepare_playlist", action)
         selected = channels.resolve(channel)
         token = access_token(store, selected, MANAGE_SCOPE)
         p = {"action": action, **channel_binding(selected)}
@@ -521,6 +522,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         """Prepare reply, moderate or delete_own on an owned video's comment. CLI approval required."""
         if action not in ("reply", "moderate", "delete_own"):
             raise ValueError("Unsupported comment action")
+        assert_remote_action(remote, "yt_prepare_comment", action)
         if action == "reply" and (not text or not text.strip() or len(text) > 10000):
             raise ValueError("Invalid reply text")
         if action == "moderate" and moderation_status not in ("published", "heldForReview", "rejected"):
@@ -562,8 +564,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                caption_id: str | None = None, language: str | None = None,
                                name: str = "", draft: bool = False) -> dict:
         """Prepare thumbnail set, caption insert, replacement or deletion for owner approval."""
-        if remote and action == "caption_delete":
-            raise ValueError("Caption deletion is local-only")
+        assert_remote_action(remote, "yt_prepare_media_write", action)
         if action not in ("thumbnail", "caption_insert", "caption_replace", "caption_delete"):
             raise ValueError("Unsupported operation")
         selected = channels.resolve(channel)
@@ -833,8 +834,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                                    timing_mode: str = "offsetFromStart", offset_ms: int = 0,
                                    duration_ms: int | None = None) -> dict:
         """Prepare a banner upload, watermark upload or watermark removal for owner approval."""
-        if remote and action == "watermark_unset":
-            raise ValueError("Watermark removal is local-only")
+        assert_remote_action(remote, "yt_prepare_branding_asset", action)
         if action not in ("banner_set", "watermark_set", "watermark_unset"):
             raise ValueError("Unsupported API operation; profile picture is Studio-only")
         selected = channels.resolve(channel)

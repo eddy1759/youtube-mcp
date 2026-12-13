@@ -1,12 +1,16 @@
 """Owner-only remote OAuth using the upstream framework, never a hand-written OAuth server."""
 import json
 import os
+
+import httpx
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastmcp.server.auth import AuthContext
 from fastmcp.server.auth.providers.google import GoogleProvider
 from fastmcp.server.middleware import AuthMiddleware
+
+from mcp.server.auth.provider import RegistrationError, TokenError
 
 from yt_mcp.remote_permissions import DEFAULT, allowed_tools, capabilities
 
@@ -16,9 +20,90 @@ REMOTE_TOOLS = allowed_tools(DEFAULT)
 class OwnerGoogleProvider(GoogleProvider):
     """Preserve the verified downstream client ID, not Google's user subject."""
 
-    def __init__(self, *, owner_subject, **kwargs):
+    def __init__(self, *, owner_subject, registry=None, **kwargs):
         super().__init__(**kwargs)
         self.owner_subject = owner_subject
+        self.registry = registry
+
+    async def register_client(self, client_info):
+        client_id = client_info.client_id
+        if self.registry and client_id and self.registry.is_blocked(client_id):
+            raise RegistrationError("invalid_client_metadata", "This client has been revoked or blocked")
+        await super().register_client(client_info)
+        if self.registry and client_id:
+            self.registry.observe_client(client_id, getattr(client_info, "client_name", None))
+
+    async def _record_client_grant(self, client, token):
+        if not self.registry or not client.client_id:
+            return
+        try:
+            payload = self.jwt_issuer.verify_token(token.access_token)
+            mapping = await self._jti_mapping_store.get(key=payload["jti"])
+        except (KeyError, ValueError, TypeError):
+            mapping = None
+        if mapping is None:
+            raise TokenError("server_error", "Unable to bind OAuth grant to its client")
+        if not self.registry.record_grant(
+            client.client_id, mapping.upstream_token_id, getattr(client, "client_name", None)
+        ):
+            upstream = await self._upstream_token_store.get(key=mapping.upstream_token_id)
+            if upstream:
+                try:
+                    await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
+                except Exception:  # noqa: BLE001 - local revocation must still complete
+                    pass
+            await self._end_grant(mapping.upstream_token_id)
+            raise TokenError("invalid_grant", "This OAuth client has been revoked")
+
+    async def exchange_authorization_code(self, client, authorization_code):
+        token = await super().exchange_authorization_code(client, authorization_code)
+        await self._record_client_grant(client, token)
+        return token
+
+    async def exchange_refresh_token(self, client, refresh_token, scopes):
+        token = await super().exchange_refresh_token(client, refresh_token, scopes)
+        await self._record_client_grant(client, token)
+        return token
+
+    async def _revoke_upstream(self, upstream_token):
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+            response = await client.post(
+                "https://oauth2.googleapis.com/revoke", data={"token": upstream_token}
+            )
+        if response.status_code == 200:
+            return
+        if response.status_code == 400:
+            try:
+                if response.json().get("error") == "invalid_token":
+                    return
+            except ValueError:
+                pass
+        response.raise_for_status()
+
+    async def revoke_registered_client(self, client_id):
+        if not self.registry:
+            raise RuntimeError("Client registry is unavailable")
+        grant_ids = self.registry.revoke_client(client_id)
+        # Delete DCR registration too. CIMD IDs may not be persisted here; the
+        # durable revoked-client record still blocks them at the MCP boundary.
+        await self._client_store.delete(key=client_id)
+        failures = 0
+        for grant_id in grant_ids:
+            upstream = await self._upstream_token_store.get(key=grant_id)
+            if upstream:
+                try:
+                    await self._revoke_upstream(upstream.refresh_token or upstream.access_token)
+                except Exception:  # noqa: BLE001 - local invalidation is mandatory if Google is unavailable
+                    failures += 1
+            await self._end_grant(grant_id)
+            self.registry.mark_grant_revoked(client_id, grant_id)
+        return {
+            "client_id": client_id,
+            "locally_revoked": True,
+            "revoked_grants": len(grant_ids),
+            "upstream_revocation_failures": failures,
+            "requires_reauthorization": True,
+        }
 
     async def load_access_token(self, token):
         validated = await super().load_access_token(token)
@@ -96,10 +181,11 @@ def remote_options(registry=None):
     # The framework owns protocol endpoints, consent binding, signing and token storage.
     # Its documented default encrypted disk store is namespaced by signing key.
     auth = OwnerGoogleProvider(
-        owner_subject=subject, client_id=config["client_id"], client_secret=config["client_secret"],
+        owner_subject=subject, registry=registry, client_id=config["client_id"], client_secret=config["client_secret"],
         base_url=origin, required_scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
         jwt_signing_key=signing, allowed_client_redirect_uris=redirects,
         require_authorization_consent=True, enable_cimd=True,
+        client_registration_ttl_seconds=90 * 24 * 60 * 60,
     )
     return {"auth": auth, "middleware": [AuthMiddleware(auth=owner_check(
         subject, allowed_tools(selected), registry, selected))]}

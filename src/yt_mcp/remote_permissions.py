@@ -1,4 +1,4 @@
-"""Explicit operator capabilities; never infer permission from tool-name prefixes."""
+"""Explicit operator capabilities and action-level remote safety restrictions."""
 GROUPS = {
     "research:read": frozenset({
         "yt_research_topic", "yt_research_niches", "yt_research_channels",
@@ -28,6 +28,13 @@ GROUPS = {
 CORE = frozenset({"yt_health", "yt_get_quota", "yt_preview_metadata"})
 DEFAULT = frozenset({"research:read", "channel:read"})
 
+REMOTE_ACTIONS = {
+    "yt_prepare_comment": frozenset({"reply"}),
+    "yt_prepare_playlist": frozenset({"create", "update", "add", "reorder"}),
+    "yt_prepare_media_write": frozenset({"thumbnail", "caption_insert", "caption_replace"}),
+    "yt_prepare_branding_asset": frozenset({"banner_set", "watermark_set"}),
+}
+
 
 def capabilities(value: str | None) -> frozenset:
     if value is None:
@@ -39,5 +46,11 @@ def capabilities(value: str | None) -> frozenset:
 
 
 def allowed_tools(selected):
+    if selected - GROUPS.keys():
+        raise ValueError("Unknown remote capability")
     return CORE.union(*(GROUPS[key] for key in selected))
 
+
+def assert_remote_action(remote, tool, action):
+    if remote and action not in REMOTE_ACTIONS.get(tool, frozenset()):
+        raise ValueError("This operation is not available through remote MCP")
