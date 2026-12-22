@@ -1,4 +1,5 @@
 """Explicitly approved cloud transcription; no general-purpose LLM adapter."""
+import logging
 import math
 import os
 import tempfile
@@ -10,6 +11,7 @@ from yt_mcp.db.store import Claim, Store
 
 KEY_SERVICE = "youtube-mcp.gemini"
 DEFAULT_MODEL = "gemini-transcribe-1"
+logger = logging.getLogger(__name__)
 
 
 def timestamp(value: str) -> float:
@@ -115,9 +117,12 @@ def transcription_handler(store: Store, assets: Assets):
         finally:
             if remote is not None:
                 # If deletion fails, the database retains the remote file name for owner cleanup.
-                client.files.delete(name=remote.name)
-                with store.transaction() as conn:
-                    conn.execute("DELETE FROM transcription_cleanup WHERE job_id=?", (claim.id,))
+                try:
+                    client.files.delete(name=remote.name)
+                    with store.transaction() as conn:
+                        conn.execute("DELETE FROM transcription_cleanup WHERE job_id=?", (claim.id,))
+                except Exception:  # noqa: BLE001 - keep the paid transcript, never log provider bodies
+                    logger.warning("Remote audio cleanup failed for job %s", claim.id)
             client.close()
 
     return execute
