@@ -770,7 +770,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_popular_videos(region: str, channel: str | None = None,
                           category_id: str | None = None, max_results: int = 25,
                           page_token: str | None = None) -> dict:
-        """Retrieve YouTube's official regional popularity chart, not a demand estimate."""
+        """Retrieve regional trending music, movies and gaming videos only; not general niche demand."""
         selected = channels.resolve(channel)
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)

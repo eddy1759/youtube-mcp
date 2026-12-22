@@ -50,7 +50,7 @@ The project is designed for creators, faceless content workflows, developer-led 
 
 | Area | What the MCP provides |
 | --- | --- |
-| Research and discovery | Topic and niche comparisons, regional popularity charts, public channel and competitor audits, high-view video and Shorts candidates |
+| Research and discovery | Topic and niche comparisons, regional music, movies and gaming charts, public channel and competitor audits, high-view video and Shorts candidates |
 | Keyword intelligence | Optional licensed Keyword Tool integration for estimated search volume, related terms, questions and monthly history; gated competition and opportunity heuristics |
 | Growth intelligence | Official analytics, retention, traffic sources, search terms, reach reports, prior-period comparisons and policy-gated cohort outliers |
 | Competitor monitoring | Owner-managed watchlists, daily public-statistics snapshots and bounded retention, subject to applicable policy approval |
