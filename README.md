@@ -325,6 +325,8 @@ uv run yt-mcp assets add "C:\Media\narration.wav"
 uv run yt-mcp assets list
 ~~~
 
+Every import and render stays in the workspace until you delete it. `yt-mcp assets remove ASSET_ID` deletes one file, and `yt-mcp assets prune --older-than-days 30` lists every older file, including your imports, and deletes them after confirmation. Files needed by queued jobs, pending approvals or unfinished publishing workflows are kept.
+
 Ask the host to write a factual script and storyboard, then use `yt_render_production` with registered asset IDs, provenance notes, timing and a unique idempotency key. For local generated narration, install the optional Piper extra and configure a licensed ONNX voice model with its matching JSON:
 
 ~~~powershell

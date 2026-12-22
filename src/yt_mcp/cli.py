@@ -49,6 +49,8 @@ def main() -> None:
     register = asset_actions.add_parser("add")
     register.add_argument("path", type=Path)
     asset_actions.add_parser("list")
+    asset_actions.add_parser("remove").add_argument("asset_id")
+    asset_actions.add_parser("prune").add_argument("--older-than-days", type=int, required=True)
     download = asset_actions.add_parser("import-url")
     download.add_argument("url")
     download.add_argument("--extension", required=True)
@@ -136,6 +138,15 @@ def main() -> None:
         elif args.action == "import-url":
             confirm(parser, "IMPORT", "Type IMPORT to confirm you have rights to this media: ")
             result = import_url(library, args.url, args.extension)
+        elif args.action == "remove":
+            print(json.dumps(library.get(args.asset_id), indent=2))
+            confirm(parser, "REMOVE", "Type REMOVE to permanently delete this file: ")
+            result = library.remove(args.asset_id)
+        elif args.action == "prune":
+            rows, leftovers = library.unused(args.older_than_days)
+            print(json.dumps({"assets": rows, "leftovers": [path.name for path in leftovers]}, indent=2))
+            confirm(parser, "PRUNE", "Type PRUNE to permanently delete everything listed: ")
+            result = library.prune(rows, leftovers)
         else:
             result = library.list()
     elif args.action in ("add", "reconnect"):
