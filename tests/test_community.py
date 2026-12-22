@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from yt_mcp.community import execute_playlist, owned_playlist
+from yt_mcp.community import execute_playlist, owned_comment, owned_playlist
 from yt_mcp.db.store import Store
 from yt_mcp.quota import QuotaManager
 from yt_mcp.youtube import YouTubeData
@@ -43,3 +43,13 @@ def test_foreign_playlist_rejected(tmp_path):
     with (httpx.Client(transport=transport) as client, pytest.raises(ValueError, match="NOT_OWNED")):
         owned_playlist(YouTubeData(QuotaManager(store, "p"), client), "t",
                        {"youtube_id": "UC1"}, "PL1")
+
+
+def test_comment_ownership_uses_channel_because_video_id_is_never_returned():
+    class API:
+        def read(self, endpoint, token, params):
+            return {"items": [{"id": "c1", "snippet": {"channelId": "UC1"}}]}
+
+    assert owned_comment(API(), "t", {"youtube_id": "UC1"}, "c1")["id"] == "c1"
+    with pytest.raises(ValueError, match="NOT_ON_OWNED_CHANNEL"):
+        owned_comment(API(), "t", {"youtube_id": "UC2"}, "c1")
