@@ -1,10 +1,17 @@
 import json
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
 
-from yt_mcp.growth import compare_cohort, require_policy, safe_report, timing_context, window
+from yt_mcp.growth import (
+    compare_cohort,
+    growth_context,
+    require_policy,
+    safe_report,
+    timing_context,
+    window,
+)
 
 
 def test_policy_fails_closed(tmp_path, monkeypatch):
@@ -42,3 +49,23 @@ def test_report_unavailable_not_zero():
     assert result["status"] == "NOT_AUTHORIZED"
     assert result["rows"] == []
     assert window(date(2025, 1, 3), date(2025, 1, 4)) == (date(2025, 1, 1), date(2025, 1, 2))
+
+
+def test_longest_window_requests_every_daily_row():
+    limits = []
+
+    def handle(request):
+        if request.url.params.get("dimensions") == "day":
+            limits.append(int(request.url.params["maxResults"]))
+        return httpx.Response(200, json={})
+
+    class API:
+        def read(self, *args):
+            return {}
+
+    end = datetime.now(UTC).date() - timedelta(days=3)
+    with httpx.Client(transport=httpx.MockTransport(handle)) as API.client:
+        growth_context(API(), "r", "a", {"alias": "a", "youtube_id": "UC1"},
+                       end - timedelta(days=89), end)
+    assert len(limits) == 2
+    assert min(limits) >= 90

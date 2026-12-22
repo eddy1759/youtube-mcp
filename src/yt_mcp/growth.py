@@ -48,8 +48,8 @@ def growth_context(api, read_token, analytics_token, channel, start, end, video_
         presets = ("overview", "engagement", "daily", "top_videos", "traffic_sources", "search_terms",
                    "geography", "devices", "subscription")
     current = {p: safe_report(api.client, analytics_token, start, end, p, video_id,
-                              200 if p == "retention" else 50) for p in presets}
-    prior = {p: safe_report(api.client, analytics_token, previous_start, previous_end, p, video_id)
+                              200 if p in ("retention", "daily") else 50) for p in presets}
+    prior = {p: safe_report(api.client, analytics_token, previous_start, previous_end, p, video_id, 200)
              for p in ("overview", "daily")}
     return {"channel": channel["alias"], "video_id": video_id, "subject": subject,
             "current": current, "comparison": prior, "source": "YouTube APIs",
