@@ -24,7 +24,7 @@ def request(client, token, method: str, path: str, *, params=None, body=None) ->
             raise ReconciliationRequired("REPORT_WRITE_OUTCOME_UNKNOWN") from None
         raise YouTubeAPIError("REPORT_NETWORK_ERROR") from None
     if not response.is_success:
-        if method != "GET" and (response.status_code in (408, 429)
+        if method != "GET" and (response.status_code == 408
                                 or response.status_code >= 500):
             raise ReconciliationRequired("REPORT_WRITE_OUTCOME_UNKNOWN")
         raise YouTubeAPIError(f"REPORT_HTTP_{response.status_code}")
