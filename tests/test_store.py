@@ -41,3 +41,13 @@ def test_expired_job_requires_reconciliation(store):
     assert store.get(job)["status"] == "reconciliation_required"
     assert not store.finish(claim, result={"ok": True})
     assert store.claim("other", ("upload",)) is None
+
+
+def test_crashed_render_restarts_but_stops_after_three_attempts(store):
+    job = store.enqueue("production", "key", {})
+    for expected in ("pending", "pending", "reconciliation_required"):
+        assert store.claim("worker", ("production",)).id == job
+        with store.transaction() as conn:
+            conn.execute("UPDATE jobs SET lease_until=0 WHERE id=?", (job,))
+        store.recover_expired()
+        assert store.get(job)["status"] == expected
