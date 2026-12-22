@@ -31,7 +31,13 @@ jobs:
         run: |
           ffmpeg -version
           ffprobe -version
-      - run: uv sync --extra shorts-auto
+      - run: uv sync --locked --extra shorts-auto
       - run: uv run --extra shorts-auto ruff check .
       - run: uv run --extra shorts-auto pytest -q
+      - name: Audit locked dependencies
+        if: runner.os == 'Linux'
+        # CVE-2026-137940 (pillow) has no fixed release yet; drop the exception once one exists.
+        run: |
+          uv export --locked --all-extras --no-emit-project --no-hashes -q -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-137940
       - run: uv build
