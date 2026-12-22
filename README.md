@@ -182,6 +182,8 @@ uv run yt-mcp-worker
 
 Keep the worker running in a separate terminal when rendering media, uploading or executing approved jobs. Run it under the same OS account and data directory as the MCP server.
 
+One worker runs one job at a time, so a long render delays publishing. To avoid that, run two workers instead: `yt-mcp-worker --queue render` and `yt-mcp-worker --queue network` (uploads, approved changes, transcription and tracking).
+
 ## Connect an AI client
 
 ### Local STDIO
