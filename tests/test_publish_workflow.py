@@ -3,9 +3,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from yt_mcp.approvals import Approvals
+from yt_mcp.auth import MANAGE_SCOPE
+from yt_mcp.channels import Channels
 from yt_mcp.db.store import Store
 from yt_mcp.publish_steps import Steps
-from yt_mcp.publish_workflow import execute_plan, final_status, require_processed
+from yt_mcp.publish_workflow import (
+    execute_plan,
+    final_status,
+    require_processed,
+    workflow_handler,
+)
 from yt_mcp.publishing import DeferredJob
 from yt_mcp.upload import ReconciliationRequired
 
@@ -87,3 +95,35 @@ def test_caption_wait_never_replays_or_publishes_early(tmp_path, monkeypatch):
     assert result["privacy"] == "public"
     execute_plan(API(), "t", {"youtube_id": "UC1"}, p, "v", steps, lost, None)
     assert calls == ["thumbnail", "caption_insert", "playlist", "visibility"]
+
+
+@pytest.mark.parametrize("privacy,needs_manage", [("private", False), ("public", True)])
+def test_upload_only_account_can_publish_privately(tmp_path, monkeypatch, privacy, needs_manage):
+    store = Store(tmp_path / "state.sqlite3")
+    store.initialize()
+    channel = Channels(store).add(alias="a", youtube_id="UC1", title="A",
+                                  uploads_playlist_id="UU1", project_id="p")
+    approvals = Approvals(store)
+    approvals.approve(approvals.prepare("publish_workflow", "k", {
+        "channel_id": channel["id"], "channel_alias": "a", "youtube_id": "UC1", "thumbnail": None,
+        "captions": [], "playlists": [], "publish_at": None, "final_privacy": privacy,
+    })["approval_id"])
+
+    def upload_only(store, channel, scope=None):
+        if scope == MANAGE_SCOPE:
+            raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED")
+        return "token"
+
+    monkeypatch.setattr("yt_mcp.publish_workflow.access_token", upload_only)
+    monkeypatch.setattr("yt_mcp.publish_workflow.YouTubeData.discover_channel",
+                        lambda *args: {"youtube_id": "UC1"})
+    monkeypatch.setattr("yt_mcp.publish_workflow.upload_handler",
+                        lambda *args: lambda claim, lost: {"video_id": "v"})
+    monkeypatch.setattr("yt_mcp.publish_workflow.execute_plan", lambda *args: {"video_id": args[4]})
+    run = workflow_handler(store, None)
+    claim = store.claim("w", ("publish_workflow",))
+    if needs_manage:
+        with pytest.raises(RuntimeError, match="REAUTHORIZATION"):
+            run(claim, threading.Event())
+    else:
+        assert run(claim, threading.Event()) == {"video_id": "v"}

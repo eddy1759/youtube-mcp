@@ -31,7 +31,6 @@ from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
 from yt_mcp.growth import derived_growth, growth_context, reach_evidence, require_policy
 from yt_mcp.keywords import analyze_keyword, configured_key, keyword_data, phrase
-from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
     MAX_THUMB,
@@ -190,32 +189,6 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         return preview_metadata(title, description, tags, duration_seconds)
 
     @mcp.tool(
-        annotations={"readOnlyHint": False, "destructiveHint": False,
-                     "idempotentHint": True, "openWorldHint": False}
-    )
-    def yt_prepare_private_upload(asset_id: str, title: str, description: str,
-                                  tags: list[str], category_id: str,
-                                  made_for_kids: bool, contains_synthetic_media: bool,
-                                  idempotency_key: str, channel: str | None = None) -> dict:
-        """Prepare a private upload. Owner must approve through the browser portal or local CLI."""
-        selected = channels.resolve(channel)
-        asset = assets.get(asset_id)
-        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
-            raise ValueError("A video asset is required")
-        validation = preview_metadata(title, description, tags)
-        if not validation["valid"] or not category_id.isdecimal():
-            raise ValueError("INVALID_METADATA")
-        payload = {"channel_id": selected["id"], "channel_alias": selected["alias"],
-                   "youtube_id": selected["youtube_id"], "asset_id": asset["id"],
-                   "sha256": asset["sha256"], "size_bytes": asset["size_bytes"],
-                   "metadata": {"snippet": {"title": title, "description": description,
-                                            "tags": tags, "categoryId": category_id},
-                                "status": {"privacyStatus": "private",
-                                           "selfDeclaredMadeForKids": made_for_kids,
-                                           "containsSyntheticMedia": contains_synthetic_media}}}
-        return Approvals(store).prepare("private_upload", idempotency_key, payload)
-
-    @mcp.tool(
         annotations={"readOnlyHint": True, "destructiveHint": False,
                      "idempotentHint": True, "openWorldHint": True}
     )
@@ -258,25 +231,6 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_get_job_result(job_id: str) -> dict:
         """Return completed job output, including generated asset or video IDs."""
         return store.get_result(job_id)
-
-    @mcp.tool(
-        annotations={"readOnlyHint": False, "destructiveHint": False,
-                     "idempotentHint": True, "openWorldHint": False}
-    )
-    def yt_render_short(asset_id: str, start_seconds: float, end_seconds: float,
-                        idempotency_key: str) -> dict:
-        """Queue a 1080x1920 vertical clip with letterboxing; host AI chooses timestamps."""
-        validate_clip(start_seconds, end_seconds)
-        asset = assets.get(asset_id)
-        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
-            raise ValueError("Video asset required")
-        if not 1 <= len(idempotency_key) <= 128:
-            raise ValueError("Invalid idempotency key")
-        job = store.enqueue("media", idempotency_key, {
-            "asset_id": asset["id"], "operation": "short",
-            "start": start_seconds, "end": end_seconds,
-        })
-        return {"job_id": job, "status": store.get(job)["status"]}
 
     @mcp.tool(
         annotations={"readOnlyHint": False, "destructiveHint": False,

@@ -203,7 +203,10 @@ def workflow_handler(store, assets):
         channel = Channels(store).resolve(p["channel_alias"])
         if channel_binding(channel) != {k: p[k] for k in channel_binding(channel)}:
             raise ReconciliationRequired("CHANNEL_CHANGED")
-        token = access_token(store, channel, MANAGE_SCOPE)
+        # A plain private upload changes nothing afterwards, so upload permission is enough.
+        manages = (p["thumbnail"] or p["captions"] or p["playlists"] or p["publish_at"]
+                   or p["final_privacy"] != "private")
+        token = access_token(store, channel, MANAGE_SCOPE if manages else SCOPE)
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
             try:

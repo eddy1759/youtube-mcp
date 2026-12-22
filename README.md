@@ -385,7 +385,7 @@ The server defines **70 MCP tools** at this revision. The available subset depen
 | --- | --- |
 | Runtime and jobs | `yt_health`, `yt_queue_diagnostics`, `yt_get_job`, `yt_get_job_result`, `yt_list_jobs`, `yt_get_quota`, `yt_get_upload_progress` |
 | Channels and videos | `yt_list_channels`, `yt_channel_profile`, `yt_list_videos`, `yt_get_video`, `yt_prepare_video_update`, `yt_prepare_visibility`, `yt_prepare_video_delete` |
-| Publishing | `yt_prepare_private_upload`, `yt_prepare_publish_workflow`, `yt_publish_workflow_status` |
+| Publishing | `yt_prepare_publish_workflow`, `yt_publish_workflow_status` |
 | Playlists and comments | `yt_list_playlists`, `yt_prepare_playlist`, `yt_list_comments`, `yt_prepare_comment` |
 | Branding | `yt_prepare_branding`, `yt_prepare_localizations`, `yt_compose_branding`, `yt_validate_branding`, `yt_prepare_branding_asset`, `yt_prepare_channel_audience` |
 | Analytics and reporting | `yt_analytics`, `yt_growth_context`, `yt_growth_reach`, `yt_compare_growth_cohort`, `yt_list_reporting`, `yt_get_report_rows`, `yt_prepare_reporting_job` |
@@ -394,7 +394,7 @@ The server defines **70 MCP tools** at this revision. The available subset depen
 | Metadata and experiments | `yt_preview_metadata`, `yt_metadata_context`, `yt_save_template`, `yt_list_templates`, `yt_apply_template`, `yt_plan_experiment` |
 | Assets and thumbnails | `yt_list_assets`, `yt_extract_media`, `yt_compose_thumbnail`, `yt_design_thumbnail`, `yt_view_thumbnail`, `yt_validate_media`, `yt_prepare_media_write` |
 | Captions and transcription | `yt_list_captions`, `yt_download_caption`, `yt_prepare_transcription` |
-| Shorts | `yt_shorts_context`, `yt_render_short`, `yt_render_shorts_batch` |
+| Shorts | `yt_shorts_context`, `yt_render_shorts_batch` |
 | Production | `yt_render_production`, `yt_generate_narration`, `yt_render_narrated_storyboard` |
 
 ## Configuration
