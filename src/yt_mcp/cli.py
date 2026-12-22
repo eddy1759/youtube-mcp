@@ -1,6 +1,7 @@
 """User-operated authentication commands; never exposed as MCP tools."""
 import argparse
 import json
+import sys
 from getpass import getpass
 from pathlib import Path
 
@@ -17,6 +18,14 @@ from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.remote_identity import identify_owner
 from yt_mcp.tracking import list_watch, unwatch, watch
 from yt_mcp.transcription import KEY_SERVICE
+
+
+def confirm(parser, word, prompt):
+    # shortcut: blocks piped input, not a process faking a terminal; use the portal for a hard boundary.
+    if not sys.stdin.isatty():
+        parser.exit(1, "Owner confirmation requires an interactive terminal\n")
+    if input(prompt) != word:
+        parser.exit(1, "Not confirmed\n")
 
 
 def main() -> None:
@@ -101,8 +110,7 @@ def main() -> None:
         result = workflow_progress(store, args.job_id)
         if args.action != "status":
             print(json.dumps(result, indent=2))
-            if input(f"Type {args.action.upper()} to confirm: ") != args.action.upper():
-                parser.exit(1, "Not confirmed\n")
+            confirm(parser, args.action.upper(), f"Type {args.action.upper()} to confirm: ")
             result = control_workflow(store, args.job_id, args.action)
     elif args.group == "transcription":
         if args.action == "set-key":
@@ -119,16 +127,14 @@ def main() -> None:
         result = manager.inspect(args.approval_id)
         if args.action == "approve" and result["status"] == "pending":
             print(json.dumps(result, indent=2))
-            if input("Type APPROVE to authorize exactly this operation: ") != "APPROVE":
-                parser.exit(1, "Not approved\n")
+            confirm(parser, "APPROVE", "Type APPROVE to authorize exactly this operation: ")
             result = {"job_id": manager.approve(args.approval_id)}
     elif args.group == "assets":
         library = Assets(store, settings.workspace)
         if args.action == "add":
             result = library.register(args.path)
         elif args.action == "import-url":
-            if input("Type IMPORT to confirm you have rights to this media: ") != "IMPORT":
-                parser.exit(1, "Not imported\n")
+            confirm(parser, "IMPORT", "Type IMPORT to confirm you have rights to this media: ")
             result = import_url(library, args.url, args.extension)
         else:
             result = library.list()
