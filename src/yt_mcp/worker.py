@@ -1,6 +1,7 @@
 """Independent worker with renewable claims and conservative recovery."""
 import argparse
 import logging
+import re
 import signal
 import sys
 import threading
@@ -32,6 +33,7 @@ from yt_mcp.video_writes import execute_video
 
 logger = logging.getLogger(__name__)
 Handler = Callable[[Claim, threading.Event], dict]
+SAFE_CODE = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
 
 
 def diagnostics(claim: Claim, cancelled: threading.Event) -> dict:
@@ -80,12 +82,13 @@ class Worker:
             except ReconciliationRequired as exc:
                 if not lost.is_set():
                     self.store.require_reconciliation(claim, str(exc))
-            except Exception:  # noqa: BLE001 - isolate worker handler failures
-                # Do not log arbitrary provider exception bodies or payloads.
+            except Exception as exc:  # noqa: BLE001 - isolate worker handler failures
+                # Only our own constant codes are surfaced, never provider bodies or payloads.
                 # External-effect handlers will need explicit reconciliation states.
-                logger.error("Job %s failed", claim.id)
+                code = str(exc) if SAFE_CODE.fullmatch(str(exc)) else "HANDLER_FAILED"
+                logger.error("Job %s failed: %s (%s)", claim.id, code, type(exc).__name__)
                 if not lost.is_set():
-                    self.store.finish(claim, error_code="HANDLER_FAILED")
+                    self.store.finish(claim, error_code=code)
             else:
                 if not lost.is_set() and not self.store.finish(claim, result=result):
                     logger.warning("Job %s lost its lease before completion", claim.id)
