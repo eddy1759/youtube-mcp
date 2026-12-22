@@ -28,7 +28,7 @@ After obtaining actual permission, owner CLI:
     uv run yt-mcp competitors list
     uv run yt-mcp competitors unwatch UC_CHANNEL_ID
 
-The worker queues one snapshot per UTC day per watch entry; it checks every five minutes between jobs. No retroactive data or guarantees of collection while offline. Failed daily collection is not backfilled. Up to 25 channels per connected owner, up to 30 days by default, or 365 with separate extended-storage approval. Hidden subscribers are null. Snapshot cleanup runs at worker checks, server startup and history reads; keep worker running for periodic deletion and include backups in retention obligations. Unwatch cascades snapshot deletion. yt_competitor_watchlist and yt_competitor_history return watch entries and observed statistics.
+The worker queues one snapshot per UTC day per watch entry; it checks every five minutes between jobs. No retroactive data or guarantees of collection while offline. Failed daily collection is not backfilled. Up to 25 channels per connected owner, up to 30 days by default, or 365 with separate extended-storage approval. Hidden subscribers are null. Snapshot cleanup runs at worker checks, server startup and history reads. An approval file that has expired or no longer lists the capability deletes snapshots immediately; a missing or unreadable file only blocks access and leaves the age limit in force, so unwatch channels to delete history when removing the file; keep worker running for periodic deletion and include backups in retention obligations. Unwatch cascades snapshot deletion. yt_competitor_watchlist and yt_competitor_history return watch entries and observed statistics.
 
 ## SEO and titles
 

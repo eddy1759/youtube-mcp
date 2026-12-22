@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from yt_mcp.growth import (
+    PolicyRevoked,
     compare_cohort,
     growth_context,
     require_policy,
@@ -25,6 +26,8 @@ def test_policy_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setenv("YT_MCP_DERIVED_METRICS_APPROVAL_FILE", str(path))
     with pytest.raises(ValueError, match="APPROVAL_REQUIRED"):
         require_policy("p", "owned_video_cohort")
+    with pytest.raises(PolicyRevoked):
+        require_policy("other", "competitor_history")
     assert require_policy("other", "owned_video_cohort")["approval_reference"] == "test"
 
 

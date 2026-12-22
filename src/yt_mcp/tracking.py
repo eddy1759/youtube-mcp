@@ -8,7 +8,7 @@ import httpx
 from yt_mcp.auth import access_token
 from yt_mcp.channels import Channels
 from yt_mcp.competitive import public_count
-from yt_mcp.growth import require_policy
+from yt_mcp.growth import PolicyRevoked, require_policy
 from yt_mcp.quota import QuotaManager
 from yt_mcp.youtube import YouTubeData
 
@@ -51,9 +51,13 @@ def purge(store):
                 require_policy(row["project_id"], "competitor_history")
                 if days > 30:
                     require_policy(row["project_id"], "extended_statistics_storage")
-            except (ValueError, OSError, KeyError, TypeError):
-                # Approval missing, expired or revoked: remove snapshots, preserve owner watchlist.
+            except PolicyRevoked:
+                # Approval expired or withdrawn: remove snapshots, preserve owner watchlist.
                 days = 0
+            except (ValueError, OSError, KeyError, TypeError):
+                # This process cannot see a usable approval file. Access stays blocked, but history
+                # cannot be collected again, so only the normal age limit applies.
+                pass
             conn.execute("DELETE FROM competitor_snapshots WHERE owner_id=? AND target_id=?"
                          " AND collected_at<=?", (row["owner_id"], row["target_id"], now-days*86400))
 
