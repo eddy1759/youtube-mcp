@@ -14,6 +14,7 @@ class Approvals:
         if not 1 <= len(key) <= 128:
             raise ValueError("Invalid idempotency key")
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        now = time.time()
         with self.store.transaction() as conn:
             old = conn.execute(
                 "SELECT * FROM approvals WHERE job_kind=? AND idempotency_key=?", (kind, key)
@@ -21,8 +22,11 @@ class Approvals:
             if old:
                 if old["payload_json"] != encoded:
                     raise IdempotencyConflict("Approval parameters changed")
+                if old["status"] == "pending" and old["expires_at"] <= now:
+                    conn.execute("UPDATE approvals SET expires_at=? WHERE id=?", (now + 3600, old["id"]))
+                    old = {**dict(old), "expires_at": now + 3600}
                 return self._view(old)
-            now, approval_id = time.time(), str(uuid.uuid4())
+            approval_id = str(uuid.uuid4())
             conn.execute(
                 "INSERT INTO approvals(id,job_kind,idempotency_key,payload_json,status,"
                 "expires_at,created_at) VALUES (?,?,?,?,'pending',?,?)",
