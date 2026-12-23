@@ -101,7 +101,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                       **auth_options)
         attach_portal(mcp, store, portal, origin, subject, config, channel_config,
                       capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")),
-                      auth_provider=auth_options["auth"])
+                      auth_provider=auth_options["auth"], library=Assets(store, settings.workspace))
     else:
         mcp = FastMCP("YouTube MCP")
         if selected := os.environ.get("YT_MCP_LOCAL_CAPABILITIES"):

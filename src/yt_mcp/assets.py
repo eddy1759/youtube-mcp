@@ -88,6 +88,14 @@ class Assets:
                 (limit, offset),
             )]
 
+    def in_use(self, asset_id: str) -> bool:
+        with self.store.connection() as conn:
+            return self._in_use(conn, asset_id)
+
+    @staticmethod
+    def _in_use(conn, asset_id: str) -> bool:
+        return conn.execute(IN_USE, {"ref": f'%"{asset_id}"%', "now": time.time()}).fetchone() is not None
+
     def path(self, asset_id: str, *, verify: bool = True) -> Path:
         row = self.get(asset_id)
         filename = row["filename"]
@@ -101,10 +109,10 @@ class Assets:
         return candidate
 
     def remove(self, asset_id: str) -> dict:
-        """Explicit owner CLI operation. Refuse while queued or approvable work needs the file."""
+        """Explicit owner operation. Refuse while queued or approvable work needs the file."""
         row = self.get(asset_id)
         with self.store.transaction() as conn:
-            if conn.execute(IN_USE, {"ref": f'%"{row["id"]}"%', "now": time.time()}).fetchone():
+            if self._in_use(conn, row["id"]):
                 raise ValueError("ASSET_IN_USE")
             conn.execute("DELETE FROM assets WHERE id=?", (row["id"],))
         (self.root / Path(row["filename"]).name).unlink(missing_ok=True)
@@ -117,8 +125,8 @@ class Assets:
         cutoff = time.time() - days * 86400
         with self.store.connection() as conn:
             rows = [dict(row) for row in conn.execute("SELECT * FROM assets")]
-            old = [row for row in rows if row["created_at"] < cutoff and not conn.execute(
-                IN_USE, {"ref": f'%"{row["id"]}"%', "now": time.time()}).fetchone()]
+            old = [row for row in rows if row["created_at"] < cutoff
+                   and not self._in_use(conn, row["id"])]
         known = {row["filename"] for row in rows}
         return old, [path for path in self.root.iterdir()
                      if path.name not in known and path.stat().st_mtime < cutoff]

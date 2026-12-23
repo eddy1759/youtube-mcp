@@ -289,6 +289,9 @@ The browser portal provides:
 - Review pending immutable operation payloads and explicitly approve them.
 - Inspect registered or observed MCP clients and grant individual capabilities.
 - Temporarily block/unblock clients or permanently revoke tracked downstream OAuth grants.
+- Follow background jobs and today's estimated quota; pause, resume, cancel or retry a publishing job.
+- See registered media, remove a file, and delete unused files after reviewing the list. Files are added with the CLI.
+- Save, replace or remove the Gemini and Keyword Tool API keys. Saved keys are never shown.
 - Review recent administrative activity and revoke owner browser sessions.
 
 New clients receive only default read permissions within the operator's configured ceiling. Additional capabilities require an explicit owner grant. Revenue reports and destructive remote actions remain restricted. See [remote setup](docs/REMOTE_SETUP.md) for the exact capability groups, callbacks and security requirements.
