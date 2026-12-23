@@ -414,6 +414,7 @@ Configuration is supplied via environment variables and owner-operated CLI comma
 | `YT_MCP_REMOTE_SIGNING_KEY` | Persistent high-entropy OAuth signing secret |
 | `YT_MCP_REMOTE_REDIRECT_URIS` | Exact allowed HTTPS client callback URLs |
 | `YT_MCP_REMOTE_CAPABILITIES` | Comma-separated remote capability ceiling; default research and channel reads |
+| `YT_MCP_LOCAL_CAPABILITIES` | Optional comma-separated capability groups to load over STDIO, such as `research:read,media:generate`, to use less AI context. Unset loads every tool. Groups are listed in the [remote setup guide](docs/REMOTE_SETUP.md); tools outside them (reporting, transcription, templates, localization, video deletion, competitor history, experiments) load only when unset |
 | `YT_MCP_ENABLE_KEYWORD_PROVIDER` | Set to `1` to enable configured external keyword provider |
 | `YT_MCP_PIPER_MODEL` | Absolute path to local Piper voice model |
 | `YT_MCP_TRANSCRIPTION_MODEL` | Optional supported Gemini transcription model override |

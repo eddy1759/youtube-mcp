@@ -41,13 +41,13 @@ def capabilities(value: str | None) -> frozenset:
         return DEFAULT
     selected = frozenset(x.strip() for x in value.split(",") if x.strip())
     if selected - GROUPS.keys():
-        raise ValueError("Unknown remote capability")
+        raise ValueError("Unknown capability")
     return selected
 
 
 def allowed_tools(selected):
     if selected - GROUPS.keys():
-        raise ValueError("Unknown remote capability")
+        raise ValueError("Unknown capability")
     return CORE.union(*(GROUPS[key] for key in selected))
 
 

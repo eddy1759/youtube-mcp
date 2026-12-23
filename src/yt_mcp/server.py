@@ -8,6 +8,7 @@ from datetime import date, datetime
 
 import httpx
 from fastmcp import FastMCP
+from fastmcp.server.middleware import Middleware
 from fastmcp.utilities.types import Image
 
 from yt_mcp import __version__
@@ -48,6 +49,7 @@ from yt_mcp.production import prepare_production
 from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.publish_workflow import prepare_plan
 from yt_mcp.quota import QuotaManager
+from yt_mcp.remote_permissions import allowed_tools, capabilities
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
 from yt_mcp.research import (
@@ -68,6 +70,14 @@ from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
 
 
+class CompactTools(Middleware):
+    async def on_list_tools(self, context, call_next):
+        # "Returns some object" tells the host nothing, yet costs context in every session.
+        return [tool.model_copy(update={"output_schema": None})
+                if tool.output_schema == {"type": "object", "additionalProperties": True} else tool
+                for tool in await call_next(context)]
+
+
 def create_server(settings: Settings | None = None, *, remote: bool = False) -> FastMCP:
     settings = settings or Settings.from_env()
     settings.prepare()
@@ -80,7 +90,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         from yt_mcp.portal import attach_portal
         from yt_mcp.portal_store import PortalStore
         from yt_mcp.remote import remote_channel_config, remote_config, remote_options
-        from yt_mcp.remote_permissions import assert_remote_action, capabilities
+        from yt_mcp.remote_permissions import assert_remote_action
 
         origin, subject, config, _ = remote_config()
         channel_config = remote_channel_config()
@@ -94,6 +104,9 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                       auth_provider=auth_options["auth"])
     else:
         mcp = FastMCP("YouTube MCP")
+        if selected := os.environ.get("YT_MCP_LOCAL_CAPABILITIES"):
+            mcp.enable(names=allowed_tools(capabilities(selected)), components={"tool"}, only=True)
+    mcp.add_middleware(CompactTools())
     channels = Channels(store)
     assets = Assets(store, settings.workspace)
 
