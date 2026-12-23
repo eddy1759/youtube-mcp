@@ -34,10 +34,12 @@ logger = logging.getLogger(__name__)
 
 
 def html(title, body, status=200):
+    # Browsers send "Origin: null" from a no-referrer page, which our own origin check refuses.
+    # They also apply form-action to the redirect that takes a channel form to Google.
     return HTMLResponse(page(title, body), status_code=status, headers={
         "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; "
-        "style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-        "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+        "style-src 'self'; img-src 'self'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
+        "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
     })
 
@@ -317,7 +319,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         )
         channel_connect_form = (
             '<form method="post" action="/portal/channels/connect">' + hidden("csrf", csrf)
-            + '<label>Channel alias<input name="alias" required maxlength="64" pattern="[a-z0-9][a-z0-9_-]{0,63}"></label>'
+            + '<label>Channel alias<input name="alias" required maxlength="64" pattern="[a-z0-9][a-z0-9_\\-]{0,63}"></label>'
             + '<p class="small">Read-only access is always included. Select additional permissions only when needed.</p>'
             + scope_inputs + '<button type="submit">Connect YouTube channel</button></form>'
         )
