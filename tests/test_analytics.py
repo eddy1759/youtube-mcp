@@ -9,6 +9,7 @@ from yt_mcp.analytics import report
 def test_missing_data_is_not_zero():
     def handle(request):
         assert request.url.params["ids"] == "channel==MINE"
+        assert request.url.params["maxResults"] == "25"
         assert request.url.params["filters"] == "insightTrafficSourceType==YT_SEARCH"
         return httpx.Response(200, json={"columnHeaders": []})
 

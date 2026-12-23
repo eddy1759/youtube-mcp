@@ -20,6 +20,7 @@ from yt_mcp.upload import (
     start_session,
     transfer,
 )
+from yt_mcp.youtube import YouTubeAPIError
 
 SESSION_SERVICE = "youtube-mcp.upload-session"
 logger = logging.getLogger(__name__)
@@ -92,6 +93,11 @@ def upload_handler(store: Store, assets: Assets):
                     (claim.id, state, offset, video_id, now),
                 )
 
+        def clear_rejected():
+            with store.transaction() as conn:
+                conn.execute("DELETE FROM upload_checkpoints WHERE job_id=? AND state='initiating'",
+                             (claim.id,))
+
         with httpx.Client() as client:
             if not uri:
                 try:
@@ -107,7 +113,12 @@ def upload_handler(store: Store, assets: Assets):
                     checkpoint(0)
                 except UploadQuota:
                     quota.block("uploads", pt_date=day)
-                    raise ReconciliationRequired("UPLOAD_INIT_QUOTA_EXCEEDED") from None
+                    clear_rejected()
+                    _, reset = quota_window(datetime.now(UTC))
+                    raise DeferredJob("QUOTA_EXCEEDED", reset.timestamp()) from None
+                except YouTubeAPIError:
+                    clear_rejected()
+                    raise
                 except UploadRetry:
                     raise ReconciliationRequired("UPLOAD_INIT_OUTCOME_UNKNOWN") from None
             try:

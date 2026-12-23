@@ -49,13 +49,10 @@ class Steps:
                          (self.claim.id, name, time.time()))
         try:
             result = action()
-        except (QuotaExceeded, DeferredJob):
-            # Only use with one-write actions that defer before a write or explicit rejection.
+        except (QuotaExceeded, DeferredJob, YouTubeAPIError, ValueError):
+            # One-write actions only: these mean the write was never sent or was explicitly
+            # rejected. Unknown outcomes raise ReconciliationRequired and stay in_flight.
             self.reset_rejected(name)
-            raise
-        except YouTubeAPIError as exc:
-            if str(exc) == "QUOTA_EXCEEDED":
-                self.reset_rejected(name)
             raise
         with self.store.transaction() as conn:
             self.verify(conn)

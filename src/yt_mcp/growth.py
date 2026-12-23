@@ -48,8 +48,8 @@ def growth_context(api, read_token, analytics_token, channel, start, end, video_
         presets = ("overview", "engagement", "daily", "top_videos", "traffic_sources", "search_terms",
                    "geography", "devices", "subscription")
     current = {p: safe_report(api.client, analytics_token, start, end, p, video_id,
-                              200 if p == "retention" else 50) for p in presets}
-    prior = {p: safe_report(api.client, analytics_token, previous_start, previous_end, p, video_id)
+                              200 if p in ("retention", "daily") else 50) for p in presets}
+    prior = {p: safe_report(api.client, analytics_token, previous_start, previous_end, p, video_id, 200)
              for p in ("overview", "daily")}
     return {"channel": channel["alias"], "video_id": video_id, "subject": subject,
             "current": current, "comparison": prior, "source": "YouTube APIs",
@@ -68,6 +68,10 @@ def growth_context(api, read_token, analytics_token, channel, start, end, video_
             )}
 
 
+class PolicyRevoked(ValueError):
+    """The approval file was read and explicitly no longer covers this use."""
+
+
 def require_policy(project_id, capability):
     # This is an owner-controlled configuration, not a grant of permission by this application.
     value = os.environ.get("YT_MCP_DERIVED_METRICS_APPROVAL_FILE", "")
@@ -75,13 +79,15 @@ def require_policy(project_id, capability):
     if not value or not path.is_absolute():
         raise ValueError("DERIVED_METRICS_POLICY_APPROVAL_REQUIRED")
     config = json.loads(path.read_text(encoding="utf-8"))
-    if (config.get("project_id") != project_id or not config.get("approval_reference")
+    if config.get("project_id") != project_id:
+        raise ValueError("DERIVED_METRICS_POLICY_APPROVAL_REQUIRED")
+    if (not config.get("approval_reference")
             or config.get("owner_attests_approved") is not True
             or capability not in config.get("approved_capabilities", [])):
-        raise ValueError("DERIVED_METRICS_POLICY_APPROVAL_REQUIRED")
+        raise PolicyRevoked("DERIVED_METRICS_POLICY_APPROVAL_REQUIRED")
     expiry = date.fromisoformat(config["review_expires_on"])
     if expiry < datetime.now(UTC).date():
-        raise ValueError("DERIVED_METRICS_POLICY_REVIEW_EXPIRED")
+        raise PolicyRevoked("DERIVED_METRICS_POLICY_REVIEW_EXPIRED")
     return {"approval_reference": config["approval_reference"],
             "review_expires_on": expiry.isoformat()}
 

@@ -9,7 +9,7 @@ Example tool input:
 {"queries":["historical mysteries","archaeology discoveries","forgotten civilizations"],"region":"US","language":"en","published_after":"2026-09-01T00:00:00Z","max_results":10,"orders":["viewCount","date"]}
 ```
 
-Call yt_research_niches, then use yt_research_channels to find comparable creators, yt_competitor_videos to inspect their public uploads, and yt_research_topic with pagination or date/duration filters. yt_popular_videos retrieves the official mostPopular chart, not a universal trending list. A five-query two-order comparison uses ten search calls plus hydration requests. No raw YouTube API data is persisted by these tools.
+Call yt_research_niches, then use yt_research_channels to find comparable creators, yt_competitor_videos to inspect their public uploads, and yt_research_topic with pagination or date/duration filters. yt_popular_videos retrieves the official mostPopular chart, which covers only music, movies and gaming, not general trends. A five-query two-order comparison uses ten search calls plus hydration requests. No raw YouTube API data is persisted by these tools.
 
 Ask the host to describe repeated editorial questions, identify hypotheses for underserved content and suggest video ideas with references to the sampled videos. Do not claim measured search volume, total supply, competitor RPM, or custom derived scores. YouTube requires applicable approval before additional API-derived metrics may be generated.
 

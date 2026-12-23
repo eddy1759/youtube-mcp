@@ -8,6 +8,7 @@ from datetime import date, datetime
 
 import httpx
 from fastmcp import FastMCP
+from fastmcp.server.middleware import Middleware
 from fastmcp.utilities.types import Image
 
 from yt_mcp import __version__
@@ -31,7 +32,6 @@ from yt_mcp.db.store import Store
 from yt_mcp.experiments import plan_experiment
 from yt_mcp.growth import derived_growth, growth_context, reach_evidence, require_policy
 from yt_mcp.keywords import analyze_keyword, configured_key, keyword_data, phrase
-from yt_mcp.media import validate_clip
 from yt_mcp.media_writes import (
     MAX_CAPTION,
     MAX_THUMB,
@@ -49,6 +49,7 @@ from yt_mcp.production import prepare_production
 from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.publish_workflow import prepare_plan
 from yt_mcp.quota import QuotaManager
+from yt_mcp.remote_permissions import allowed_tools, capabilities
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
 from yt_mcp.research import (
@@ -69,6 +70,14 @@ from yt_mcp.video_writes import metadata_change, visibility_change
 from yt_mcp.youtube import YouTubeData
 
 
+class CompactTools(Middleware):
+    async def on_list_tools(self, context, call_next):
+        # "Returns some object" tells the host nothing, yet costs context in every session.
+        return [tool.model_copy(update={"output_schema": None})
+                if tool.output_schema == {"type": "object", "additionalProperties": True} else tool
+                for tool in await call_next(context)]
+
+
 def create_server(settings: Settings | None = None, *, remote: bool = False) -> FastMCP:
     settings = settings or Settings.from_env()
     settings.prepare()
@@ -81,7 +90,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         from yt_mcp.portal import attach_portal
         from yt_mcp.portal_store import PortalStore
         from yt_mcp.remote import remote_channel_config, remote_config, remote_options
-        from yt_mcp.remote_permissions import assert_remote_action, capabilities
+        from yt_mcp.remote_permissions import assert_remote_action
 
         origin, subject, config, _ = remote_config()
         channel_config = remote_channel_config()
@@ -95,6 +104,9 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                       auth_provider=auth_options["auth"])
     else:
         mcp = FastMCP("YouTube MCP")
+        if selected := os.environ.get("YT_MCP_LOCAL_CAPABILITIES"):
+            mcp.enable(names=allowed_tools(capabilities(selected)), components={"tool"}, only=True)
+    mcp.add_middleware(CompactTools())
     channels = Channels(store)
     assets = Assets(store, settings.workspace)
 
@@ -190,32 +202,6 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         return preview_metadata(title, description, tags, duration_seconds)
 
     @mcp.tool(
-        annotations={"readOnlyHint": False, "destructiveHint": False,
-                     "idempotentHint": True, "openWorldHint": False}
-    )
-    def yt_prepare_private_upload(asset_id: str, title: str, description: str,
-                                  tags: list[str], category_id: str,
-                                  made_for_kids: bool, contains_synthetic_media: bool,
-                                  idempotency_key: str, channel: str | None = None) -> dict:
-        """Prepare a private upload. Owner must approve through the browser portal or local CLI."""
-        selected = channels.resolve(channel)
-        asset = assets.get(asset_id)
-        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
-            raise ValueError("A video asset is required")
-        validation = preview_metadata(title, description, tags)
-        if not validation["valid"] or not category_id.isdecimal():
-            raise ValueError("INVALID_METADATA")
-        payload = {"channel_id": selected["id"], "channel_alias": selected["alias"],
-                   "youtube_id": selected["youtube_id"], "asset_id": asset["id"],
-                   "sha256": asset["sha256"], "size_bytes": asset["size_bytes"],
-                   "metadata": {"snippet": {"title": title, "description": description,
-                                            "tags": tags, "categoryId": category_id},
-                                "status": {"privacyStatus": "private",
-                                           "selfDeclaredMadeForKids": made_for_kids,
-                                           "containsSyntheticMedia": contains_synthetic_media}}}
-        return Approvals(store).prepare("private_upload", idempotency_key, payload)
-
-    @mcp.tool(
         annotations={"readOnlyHint": True, "destructiveHint": False,
                      "idempotentHint": True, "openWorldHint": True}
     )
@@ -258,25 +244,6 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_get_job_result(job_id: str) -> dict:
         """Return completed job output, including generated asset or video IDs."""
         return store.get_result(job_id)
-
-    @mcp.tool(
-        annotations={"readOnlyHint": False, "destructiveHint": False,
-                     "idempotentHint": True, "openWorldHint": False}
-    )
-    def yt_render_short(asset_id: str, start_seconds: float, end_seconds: float,
-                        idempotency_key: str) -> dict:
-        """Queue a 1080x1920 vertical clip with letterboxing; host AI chooses timestamps."""
-        validate_clip(start_seconds, end_seconds)
-        asset = assets.get(asset_id)
-        if not asset["filename"].endswith((".mp4", ".mov", ".mkv", ".webm")):
-            raise ValueError("Video asset required")
-        if not 1 <= len(idempotency_key) <= 128:
-            raise ValueError("Invalid idempotency key")
-        job = store.enqueue("media", idempotency_key, {
-            "asset_id": asset["id"], "operation": "short",
-            "start": start_seconds, "end": end_seconds,
-        })
-        return {"job_id": job, "status": store.get(job)["status"]}
 
     @mcp.tool(
         annotations={"readOnlyHint": False, "destructiveHint": False,
@@ -770,7 +737,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_popular_videos(region: str, channel: str | None = None,
                           category_id: str | None = None, max_results: int = 25,
                           page_token: str | None = None) -> dict:
-        """Retrieve YouTube's official regional popularity chart, not a demand estimate."""
+        """Retrieve regional trending music, movies and gaming videos only; not general niche demand."""
         selected = channels.resolve(channel)
         with httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, selected["project_id"]), client)

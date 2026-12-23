@@ -1,3 +1,5 @@
+import pytest
+
 from yt_mcp.db.store import Store
 from yt_mcp.worker import Worker, diagnostics
 
@@ -14,13 +16,18 @@ def test_worker_handles_only_registered_kinds(tmp_path):
     assert store.get(unsupported)["status"] == "pending"
 
 
-def test_worker_records_sanitized_error(tmp_path):
+@pytest.mark.parametrize("message,code", [
+    ("secret provider body", "HANDLER_FAILED"),
+    ("FFMPEG_NOT_INSTALLED", "FFMPEG_NOT_INSTALLED"),
+    ("FFMPEG_NOT_INSTALLED token=abc", "HANDLER_FAILED"),
+])
+def test_worker_records_sanitized_error(tmp_path, message, code):
     store = Store(tmp_path / "state.sqlite3")
     store.initialize()
     job = store.enqueue("diagnostics", "a", {})
 
     def fail(claim, cancelled):
-        raise RuntimeError("secret provider body")
+        raise RuntimeError(message)
 
     assert Worker(store, {"diagnostics": fail}).run_once()
-    assert store.get(job)["error_code"] == "HANDLER_FAILED"
+    assert store.get(job)["error_code"] == code

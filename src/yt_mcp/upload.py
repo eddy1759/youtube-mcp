@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from yt_mcp.youtube import YouTubeAPIError
+
 CHUNK = 16 * 1024 * 1024
 INIT = "https://www.googleapis.com/upload/youtube/v3/videos"
 RANGE = re.compile(r"bytes=0-(\d+)")
@@ -75,7 +77,13 @@ def start_session(client: httpx.Client, token: str, total: int, mime: str, metad
                     headers={"X-Upload-Content-Length": str(total),
                              "X-Upload-Content-Type": mime}, json=metadata)
     if not response.is_success:
-        check_error(response)
+        try:
+            check_error(response)
+        except (ReconciliationRequired, UploadRetry):
+            if response.status_code == 408 or response.status_code >= 500:
+                raise
+            # An explicit rejection created no session, so a corrected retry is safe.
+            raise YouTubeAPIError(f"UPLOAD_HTTP_{response.status_code}") from None
     location = response.headers.get("Location")
     if not location:
         raise ReconciliationRequired("MISSING_SESSION_URI")

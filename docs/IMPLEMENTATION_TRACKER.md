@@ -28,7 +28,7 @@ Development preview. A checked item means source implementation exists; it does 
 - [x] Official Analytics API presets, authorized monetary daily report and public search evidence.
 - [x] Reporting API types/jobs/reports, approved job lifecycle and bounded CSV rows.
 - [x] Banner/watermark composition, validation, approved upload and watermark removal; channel audience declaration.
-- [x] Comparative niche search, competitor discovery/public uploads, regional popularity charts and filtered evidence for host-led content ideas.
+- [x] Comparative niche search, competitor discovery/public uploads, regional music, movies and gaming charts and filtered evidence for host-led content ideas.
 - [ ] Playlist name resolution and complete comment coverage.
 - [ ] Studio-only channel title, handle and profile-picture edits remain manual.
 - [ ] Complete custom metric/dimension registry, report exports and scheduled synchronization.

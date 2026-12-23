@@ -1,6 +1,7 @@
 """Independent worker with renewable claims and conservative recovery."""
 import argparse
 import logging
+import re
 import signal
 import sys
 import threading
@@ -14,7 +15,7 @@ from yt_mcp.branding import execute_branding
 from yt_mcp.branding_assets import execute_branding_asset
 from yt_mcp.community import execute_comment, execute_playlist
 from yt_mcp.config import Settings
-from yt_mcp.db.store import Claim, Store
+from yt_mcp.db.store import RENDER_KINDS, Claim, Store
 from yt_mcp.media import media_handler
 from yt_mcp.media_writes import execute_media_write
 from yt_mcp.mutations import approved_handler
@@ -32,6 +33,7 @@ from yt_mcp.video_writes import execute_video
 
 logger = logging.getLogger(__name__)
 Handler = Callable[[Claim, threading.Event], dict]
+SAFE_CODE = re.compile(r"[A-Z]+(?:_[A-Z0-9]+)+")
 
 
 def diagnostics(claim: Claim, cancelled: threading.Event) -> dict:
@@ -80,12 +82,13 @@ class Worker:
             except ReconciliationRequired as exc:
                 if not lost.is_set():
                     self.store.require_reconciliation(claim, str(exc))
-            except Exception:  # noqa: BLE001 - isolate worker handler failures
-                # Do not log arbitrary provider exception bodies or payloads.
+            except Exception as exc:  # noqa: BLE001 - isolate worker handler failures
+                # Only our own constant codes are surfaced, never provider bodies or payloads.
                 # External-effect handlers will need explicit reconciliation states.
-                logger.error("Job %s failed", claim.id)
+                code = str(exc) if SAFE_CODE.fullmatch(str(exc)) else "HANDLER_FAILED"
+                logger.error("Job %s failed: %s (%s)", claim.id, code, type(exc).__name__)
                 if not lost.is_set():
-                    self.store.finish(claim, error_code="HANDLER_FAILED")
+                    self.store.finish(claim, error_code=code)
             else:
                 if not lost.is_set() and not self.store.finish(claim, result=result):
                     logger.warning("Job %s lost its lease before completion", claim.id)
@@ -98,6 +101,8 @@ class Worker:
 def main() -> None:
     parser = argparse.ArgumentParser(description="YouTube MCP background worker")
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--queue", choices=("all", "render", "network"), default="all",
+                        help="run one worker per queue so long renders never delay publishing")
     args = parser.parse_args()
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
     settings = Settings.from_env()
@@ -105,24 +110,28 @@ def main() -> None:
     store = Store(settings.database_path)
     store.initialize()
     assets = Assets(store, settings.workspace)
-    worker = Worker(store, {"diagnostics": diagnostics,
-                            "private_upload": upload_handler(store, assets),
-                            "publish_workflow": workflow_handler(store, assets),
-                            "production": production_handler(assets),
-                            "narration": narration_handler(assets),
-                            "storyboard_production": storyboard_handler(assets),
-                            "media": media_handler(assets),
-                            "transcription": transcription_handler(store, assets),
-                            "video_write": approved_handler(store, execute_video),
-                            "playlist_write": approved_handler(store, execute_playlist),
-                            "comment_write": approved_handler(store, execute_comment),
-                            "media_write": approved_handler(store, execute_media_write(assets)),
-                            "reporting_write": approved_handler(store, execute_reporting,
-                                                                scope=ANALYTICS_SCOPE),
-                            "branding_write": approved_handler(store, execute_branding),
-                            "branding_asset_write": approved_handler(store, execute_branding_asset(assets)),
-                            "short": short_handler(assets),
-                            "competitor_snapshot": tracking_handler(store)})
+    handlers = {"diagnostics": diagnostics,
+                "private_upload": upload_handler(store, assets),
+                "publish_workflow": workflow_handler(store, assets),
+                "production": production_handler(assets),
+                "narration": narration_handler(assets),
+                "storyboard_production": storyboard_handler(assets),
+                "media": media_handler(assets),
+                "transcription": transcription_handler(store, assets),
+                "video_write": approved_handler(store, execute_video),
+                "playlist_write": approved_handler(store, execute_playlist),
+                "comment_write": approved_handler(store, execute_comment),
+                "media_write": approved_handler(store, execute_media_write(assets)),
+                "reporting_write": approved_handler(store, execute_reporting,
+                                                    scope=ANALYTICS_SCOPE),
+                "branding_write": approved_handler(store, execute_branding),
+                "branding_asset_write": approved_handler(store, execute_branding_asset(assets)),
+                "short": short_handler(assets),
+                "competitor_snapshot": tracking_handler(store)}
+    if args.queue != "all":
+        handlers = {kind: handler for kind, handler in handlers.items()
+                    if (kind in RENDER_KINDS) == (args.queue == "render")}
+    worker = Worker(store, handlers)
     stop = threading.Event()
 
     def request_stop(signum, frame):

@@ -17,7 +17,7 @@ def validate_clip(start: float, end: float) -> None:
         raise ValueError("Clip must be between 1 and 180 seconds")
 
 
-def command(source: Path, output: Path, kind: str, start: float, end: float | None) -> list[str]:
+def command(source: Path, output: Path, kind: str, start: float) -> list[str]:
     if not math.isfinite(start) or start < 0:
         raise ValueError("Invalid timestamp")
     ffmpeg = shutil.which("ffmpeg")
@@ -25,16 +25,7 @@ def command(source: Path, output: Path, kind: str, start: float, end: float | No
         raise RuntimeError("FFMPEG_NOT_INSTALLED")
     args = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
             "-protocol_whitelist", "file,pipe", "-ss", str(start), "-i", str(source)]
-    if kind == "short":
-        if end is None:
-            raise ValueError("End timestamp required")
-        validate_clip(start, end)
-        args += ["-t", str(end - start), "-map", "0:v:0", "-map", "0:a:0?",
-                 "-vf", ("scale=1080:1920:force_original_aspect_ratio=decrease,"
-                         "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1"),
-                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-                 "-movflags", "+faststart"]
-    elif kind == "frame":
+    if kind == "frame":
         args += ["-map", "0:v:0", "-frames:v", "1"]
     elif kind == "audio":
         args += ["-vn", "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]
@@ -48,10 +39,10 @@ def media_handler(assets: Assets):
         p = claim.payload
         source = assets.path(p["asset_id"])
         kind = p["operation"]
-        suffix = {"short": ".mp4", "frame": ".png", "audio": ".wav"}[kind]
+        suffix = {"frame": ".png", "audio": ".wav"}[kind]
         with tempfile.TemporaryDirectory(dir=assets.root) as tmp:
             output = Path(tmp) / ("output" + suffix)
-            args = command(source, output, kind, p["start"], p.get("end"))
+            args = command(source, output, kind, p["start"])
             if lost.is_set():
                 raise RuntimeError("LEASE_LOST")
             # No arbitrary shell, filter expressions, remote inputs or output paths.

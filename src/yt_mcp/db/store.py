@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 
+RENDER_KINDS = ("media", "short", "production", "narration", "storyboard_production")
+# No external writes, so a crashed run can simply start again.
+REPLAYABLE_KINDS = (*RENDER_KINDS, "diagnostics", "competitor_snapshot")
+
 
 class IdempotencyConflict(ValueError):
     pass
@@ -158,10 +162,12 @@ class Store:
 
     def recover_expired(self) -> int:
         """Do not replay ambiguous external effects automatically."""
+        marks = ",".join("?" for _ in REPLAYABLE_KINDS)
         with self.transaction() as conn:
             now = time.time()
             cursor = conn.execute(
-                "UPDATE jobs SET status=CASE WHEN kind='private_upload' AND EXISTS "
+                f"UPDATE jobs SET status=CASE WHEN kind IN ({marks}) AND attempts<3 THEN 'pending' "
+                "WHEN kind='private_upload' AND EXISTS "
                 "(SELECT 1 FROM upload_checkpoints u WHERE u.job_id=jobs.id "
                 "AND u.state IN ('active','complete')) THEN 'pending' "
                 "WHEN kind='publish_workflow' AND NOT EXISTS "
@@ -171,7 +177,7 @@ class Store:
                 "ELSE 'reconciliation_required' END,owner=NULL,"
                 "lease_until=NULL,fence=fence+1,updated_at=?"
                 " WHERE status='running' AND lease_until<=?",
-                (now, now),
+                (*REPLAYABLE_KINDS, now, now),
             )
             return cursor.rowcount
 

@@ -1,5 +1,6 @@
 import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
@@ -25,6 +26,23 @@ async def test_persistent_job(tmp_path):
     assert worker.run_once()
     job = store.enqueue("diagnostics", "test", {})
     assert store.get(job)["status"] == "completed"
+
+
+async def test_local_capabilities_limit_tools_without_losing_results(tmp_path, monkeypatch):
+    monkeypatch.setenv("YT_MCP_LOCAL_CAPABILITIES", "media:read")
+    async with Client(create_server(Settings(tmp_path))) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+        assert {"yt_health", "yt_list_assets"} <= tools.keys()
+        assert "yt_research_topic" not in tools
+        with pytest.raises(ToolError):
+            await client.call_tool("yt_queue_diagnostics", {"idempotency_key": "hidden"})
+        assert tools["yt_preview_metadata"].outputSchema is None
+        result = await client.call_tool("yt_preview_metadata",
+                                        {"title": "T", "description": "", "tags": []})
+        assert result.structured_content["valid"]
+    monkeypatch.setenv("YT_MCP_LOCAL_CAPABILITIES", "typo")
+    with pytest.raises(ValueError, match="Unknown capability"):
+        create_server(Settings(tmp_path))
 
 
 def test_remote_mode_fails_closed():

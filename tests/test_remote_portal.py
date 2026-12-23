@@ -80,6 +80,10 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
         assert "My channel" in dashboard.text
         assert "Connect YouTube channel" in dashboard.text
         assert "Permanently revoke" in dashboard.text
+        reauthorize = client.post("/portal/channels/reauthorize", data={"alias": "main", "csrf": csrf},
+                                  headers={"origin": origin}, follow_redirects=False)
+        assert parse_qs(urlsplit(reauthorize.headers["location"]).query)["client_id"] == [
+            "youtube.apps.googleusercontent.com"]
         connect = client.post("/portal/channels/connect",
             data={"alias": "second", "csrf": csrf, "scope": "upload"},
             headers={"origin": origin}, follow_redirects=False)

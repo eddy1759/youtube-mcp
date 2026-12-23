@@ -1,6 +1,7 @@
 """Stage owner-selected local files; MCP tools never accept arbitrary input paths."""
 import hashlib
 import os
+import shutil
 import stat
 import time
 import uuid
@@ -12,6 +13,11 @@ ALLOWED = {".mp4", ".mov", ".mkv", ".webm", ".wav", ".mp3", ".m4a",
            ".png", ".jpg", ".jpeg", ".srt", ".vtt", ".txt"}
 MAX_BYTES = 256 * 1024**3
 BLOCK = 1024 * 1024
+# A workflow that has not completed or been cancelled can still be retried, so it keeps its files.
+IN_USE = """SELECT 1 FROM jobs WHERE payload_json LIKE :ref AND (status IN ('pending','running')
+    OR (kind='publish_workflow' AND status<>'completed' AND id NOT IN
+        (SELECT job_id FROM publish_controls WHERE state='cancelled')))
+UNION ALL SELECT 1 FROM approvals WHERE payload_json LIKE :ref AND status='pending' AND expires_at>:now"""
 
 
 def digest(path: Path) -> tuple[int, str]:
@@ -93,3 +99,38 @@ class Assets:
         if verify and digest(candidate) != (row["size_bytes"], row["sha256"]):
             raise ValueError("ASSET_CHANGED")
         return candidate
+
+    def remove(self, asset_id: str) -> dict:
+        """Explicit owner CLI operation. Refuse while queued or approvable work needs the file."""
+        row = self.get(asset_id)
+        with self.store.transaction() as conn:
+            if conn.execute(IN_USE, {"ref": f'%"{row["id"]}"%', "now": time.time()}).fetchone():
+                raise ValueError("ASSET_IN_USE")
+            conn.execute("DELETE FROM assets WHERE id=?", (row["id"],))
+        (self.root / Path(row["filename"]).name).unlink(missing_ok=True)
+        return row
+
+    def unused(self, days: int) -> tuple:
+        """Assets no active work needs, plus files left behind by crashed renders."""
+        if days < 1:
+            raise ValueError("Age must be at least 1 day")
+        cutoff = time.time() - days * 86400
+        with self.store.connection() as conn:
+            rows = [dict(row) for row in conn.execute("SELECT * FROM assets")]
+            old = [row for row in rows if row["created_at"] < cutoff and not conn.execute(
+                IN_USE, {"ref": f'%"{row["id"]}"%', "now": time.time()}).fetchone()]
+        known = {row["filename"] for row in rows}
+        return old, [path for path in self.root.iterdir()
+                     if path.name not in known and path.stat().st_mtime < cutoff]
+
+    def prune(self, rows, leftovers) -> dict:
+        removed = 0
+        for row in rows:
+            try:
+                self.remove(row["id"])
+                removed += 1
+            except ValueError:
+                continue  # Removed or put back in use since the owner reviewed the list.
+        for path in leftovers:
+            shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+        return {"assets_removed": removed, "leftovers_removed": len(leftovers)}

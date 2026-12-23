@@ -30,6 +30,8 @@ def report(client: httpx.Client, token: str, start: date, end: date, preset: str
         raise ValueError("Invalid analytics date range")
     if preset not in PRESETS or not 1 <= max_results <= 200 or start_index < 1:
         raise ValueError("Invalid analytics query")
+    if preset == "search_terms":
+        max_results = min(max_results, 25)  # The API rejects larger traffic-source detail pages.
     metrics, dimensions, sort = PRESETS[preset]
     if preset == "retention" and not video_id:
         raise ValueError("Retention requires a video ID")

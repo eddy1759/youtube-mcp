@@ -14,7 +14,7 @@ def test_remote_owner_and_tool_allowlist():
     assert not check(SimpleNamespace(token=SimpleNamespace(claims={"sub": "456"}),
                                      component=component))
     assert not check(SimpleNamespace(token=owner, component=SimpleNamespace(
-        name="yt_prepare_private_upload"
+        name="yt_prepare_publish_workflow"
     )))
     assert not check(SimpleNamespace(token=owner, component=SimpleNamespace(
         name="yt_metadata_context"

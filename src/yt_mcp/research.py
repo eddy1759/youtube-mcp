@@ -152,4 +152,4 @@ def popular_videos(api, token, region: str, category_id: str | None = None,
         params["pageToken"] = page_token
     result = api.read("videos.list", token, params)
     return {"videos": result.get("items", []), "next_page_token": result.get("nextPageToken"),
-            "source": "YouTube Data API mostPopular chart", "limitations": LIMITATIONS}
+            "source": "YouTube Data API mostPopular chart (music, movies and gaming only)", "limitations": LIMITATIONS}

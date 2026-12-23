@@ -101,10 +101,9 @@ def execute_playlist(api, token, channel, p, lost) -> dict:
 
 def owned_comment(api, token, channel, comment_id: str) -> dict:
     comment = one(api, token, "comments.list", comment_id, "snippet")
-    video_id = comment["snippet"].get("videoId")
-    if not video_id:
-        raise ValueError("COMMENT_VIDEO_UNAVAILABLE")
-    api.owned_video(token, channel, video_id)
+    # comments.list never returns videoId; channelId is the channel that owns the video.
+    if comment["snippet"].get("channelId") != channel["youtube_id"]:
+        raise ValueError("COMMENT_NOT_ON_OWNED_CHANNEL")
     return comment
 
 

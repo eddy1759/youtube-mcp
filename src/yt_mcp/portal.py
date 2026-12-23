@@ -230,7 +230,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                 "channel", {"alias": alias, "scopes": scopes, "mode": "reauthorize"}
             )
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-            target = authorization_url(config, origin, state, nonce, challenge, scopes)
+            target = authorization_url(channel_config, origin, state, nonce, challenge, scopes)
             response = RedirectResponse(target, 303, headers={"Cache-Control": "no-store",
                                                                "Referrer-Policy": "no-referrer"})
             cookie(response, CHANNEL_LOGIN, browser, 300)

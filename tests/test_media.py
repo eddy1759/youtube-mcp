@@ -5,13 +5,12 @@ import pytest
 from yt_mcp.media import command, validate_clip
 
 
-def test_short_command_has_fixed_dimensions(monkeypatch):
+def test_frame_command_is_local_and_never_overwrites(monkeypatch):
     monkeypatch.setattr("yt_mcp.media.shutil.which", lambda name: "/usr/bin/ffmpeg")
-    args = command(Path("input.mp4"), Path("output.mp4"), "short", 10, 45)
+    args = command(Path("input.mp4"), Path("output.png"), "frame", 10)
     assert args[0] == "/usr/bin/ffmpeg"
     assert "file,pipe" in args
-    assert "scale=1080:1920" in args[args.index("-vf") + 1]
-    assert args[-2:] == ["-n", "output.mp4"]
+    assert args[-2:] == ["-n", "output.png"]
 
 
 @pytest.mark.parametrize("start,end", [(0, 181), (3, 2), (-1, 2), (float("nan"), 2)])

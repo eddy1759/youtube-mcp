@@ -50,7 +50,7 @@ The project is designed for creators, faceless content workflows, developer-led 
 
 | Area | What the MCP provides |
 | --- | --- |
-| Research and discovery | Topic and niche comparisons, regional popularity charts, public channel and competitor audits, high-view video and Shorts candidates |
+| Research and discovery | Topic and niche comparisons, regional music, movies and gaming charts, public channel and competitor audits, high-view video and Shorts candidates |
 | Keyword intelligence | Optional licensed Keyword Tool integration for estimated search volume, related terms, questions and monthly history; gated competition and opportunity heuristics |
 | Growth intelligence | Official analytics, retention, traffic sources, search terms, reach reports, prior-period comparisons and policy-gated cohort outliers |
 | Competitor monitoring | Owner-managed watchlists, daily public-statistics snapshots and bounded retention, subject to applicable policy approval |
@@ -181,6 +181,8 @@ uv run yt-mcp-worker
 ~~~
 
 Keep the worker running in a separate terminal when rendering media, uploading or executing approved jobs. Run it under the same OS account and data directory as the MCP server.
+
+One worker runs one job at a time, so a long render delays publishing. To avoid that, run two workers instead: `yt-mcp-worker --queue render` and `yt-mcp-worker --queue network` (uploads, approved changes, transcription and tracking).
 
 ## Connect an AI client
 
@@ -323,6 +325,8 @@ uv run yt-mcp assets add "C:\Media\narration.wav"
 uv run yt-mcp assets list
 ~~~
 
+Every import and render stays in the workspace until you delete it. `yt-mcp assets remove ASSET_ID` deletes one file, and `yt-mcp assets prune --older-than-days 30` lists every older file, including your imports, and deletes them after confirmation. Files needed by queued jobs, pending approvals or unfinished publishing workflows are kept.
+
 Ask the host to write a factual script and storyboard, then use `yt_render_production` with registered asset IDs, provenance notes, timing and a unique idempotency key. For local generated narration, install the optional Piper extra and configure a licensed ONNX voice model with its matching JSON:
 
 ~~~powershell
@@ -363,6 +367,8 @@ uv run yt-mcp approvals inspect APPROVAL_ID
 uv run yt-mcp approvals approve APPROVAL_ID
 ~~~
 
+Run `uv run yt-mcp approvals set-passphrase` once to require a passphrase for every confirmed CLI action. Without it, any program able to open a terminal as you can approve. Never give the passphrase to an AI client.
+
 Alternatively, use the authenticated browser portal. The worker performs a resumable private upload in 16 MiB chunks, checks processing, applies the approved optional post-upload operations and changes visibility last. It checkpoints confirmed progress and pauses uncertain outcomes for reconciliation rather than blindly duplicating writes.
 
 Monitor with `yt_publish_workflow_status` or the owner CLI:
@@ -381,7 +387,7 @@ The server defines **70 MCP tools** at this revision. The available subset depen
 | --- | --- |
 | Runtime and jobs | `yt_health`, `yt_queue_diagnostics`, `yt_get_job`, `yt_get_job_result`, `yt_list_jobs`, `yt_get_quota`, `yt_get_upload_progress` |
 | Channels and videos | `yt_list_channels`, `yt_channel_profile`, `yt_list_videos`, `yt_get_video`, `yt_prepare_video_update`, `yt_prepare_visibility`, `yt_prepare_video_delete` |
-| Publishing | `yt_prepare_private_upload`, `yt_prepare_publish_workflow`, `yt_publish_workflow_status` |
+| Publishing | `yt_prepare_publish_workflow`, `yt_publish_workflow_status` |
 | Playlists and comments | `yt_list_playlists`, `yt_prepare_playlist`, `yt_list_comments`, `yt_prepare_comment` |
 | Branding | `yt_prepare_branding`, `yt_prepare_localizations`, `yt_compose_branding`, `yt_validate_branding`, `yt_prepare_branding_asset`, `yt_prepare_channel_audience` |
 | Analytics and reporting | `yt_analytics`, `yt_growth_context`, `yt_growth_reach`, `yt_compare_growth_cohort`, `yt_list_reporting`, `yt_get_report_rows`, `yt_prepare_reporting_job` |
@@ -390,7 +396,7 @@ The server defines **70 MCP tools** at this revision. The available subset depen
 | Metadata and experiments | `yt_preview_metadata`, `yt_metadata_context`, `yt_save_template`, `yt_list_templates`, `yt_apply_template`, `yt_plan_experiment` |
 | Assets and thumbnails | `yt_list_assets`, `yt_extract_media`, `yt_compose_thumbnail`, `yt_design_thumbnail`, `yt_view_thumbnail`, `yt_validate_media`, `yt_prepare_media_write` |
 | Captions and transcription | `yt_list_captions`, `yt_download_caption`, `yt_prepare_transcription` |
-| Shorts | `yt_shorts_context`, `yt_render_short`, `yt_render_shorts_batch` |
+| Shorts | `yt_shorts_context`, `yt_render_shorts_batch` |
 | Production | `yt_render_production`, `yt_generate_narration`, `yt_render_narrated_storyboard` |
 
 ## Configuration
@@ -408,6 +414,7 @@ Configuration is supplied via environment variables and owner-operated CLI comma
 | `YT_MCP_REMOTE_SIGNING_KEY` | Persistent high-entropy OAuth signing secret |
 | `YT_MCP_REMOTE_REDIRECT_URIS` | Exact allowed HTTPS client callback URLs |
 | `YT_MCP_REMOTE_CAPABILITIES` | Comma-separated remote capability ceiling; default research and channel reads |
+| `YT_MCP_LOCAL_CAPABILITIES` | Optional comma-separated capability groups to load over STDIO, such as `research:read,media:generate`, to use less AI context. Unset loads every tool. Groups are listed in the [remote setup guide](docs/REMOTE_SETUP.md); tools outside them (reporting, transcription, templates, localization, video deletion, competitor history, experiments) load only when unset |
 | `YT_MCP_ENABLE_KEYWORD_PROVIDER` | Set to `1` to enable configured external keyword provider |
 | `YT_MCP_PIPER_MODEL` | Absolute path to local Piper voice model |
 | `YT_MCP_TRANSCRIPTION_MODEL` | Optional supported Gemini transcription model override |
@@ -425,7 +432,7 @@ All optional providers require their own setup. Use the same data directory and 
 - **Media isolation:** staged assets are registered by ID and hashed; the URL importer validates public DNS addresses and redirects. It is not a YouTube downloader. Only import media you are permitted to use.
 - **Failure handling:** quota-aware deferral, fenced job leases, resumable checkpoints and reconciliation boundaries reduce accidental duplicate effects. No cross-provider atomic transaction is promised.
 
-The CLI approval boundary assumes the MCP client does not have unrestricted access to the owner's OS account. A coding agent with unrestricted shell access can potentially invoke the same CLI commands as the owner. Restrict shell access, protect local secrets and require explicit human review.
+The CLI approval boundary assumes the MCP client does not have unrestricted access to the owner's OS account. A coding agent with unrestricted shell access can potentially invoke the same CLI commands as the owner. An owner passphrase (`yt-mcp approvals set-passphrase`) stops it from confirming them, but not from editing local files or the database directly; for a full barrier, run the agent under a different OS account. Restrict shell access, protect local secrets and require explicit human review.
 
 Keep the worker, credential vault, OAuth storage and backups under appropriate local permissions. Do not log tokens, authorization codes or tunnel inspection data. Client revocation does not cancel already approved or executing jobs.
 

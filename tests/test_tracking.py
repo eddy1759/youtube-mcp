@@ -1,5 +1,10 @@
+import time
+
+import pytest
+
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Store
+from yt_mcp.growth import PolicyRevoked
 from yt_mcp.tracking import collect, history, schedule_daily, unwatch, watch
 
 
@@ -30,9 +35,10 @@ def test_tracking_idempotency_and_deletion(tmp_path, monkeypatch):
     assert history(store, owner, target)["snapshots"] == []
 
 
-def test_revoked_approval_purges_statistics(tmp_path, monkeypatch):
-    import pytest
-
+@pytest.mark.parametrize("error,remaining", [
+    (PolicyRevoked("expired"), 0), (ValueError("not configured in this shell"), 1),
+])
+def test_only_revoked_approval_purges_statistics(tmp_path, monkeypatch, error, remaining):
     monkeypatch.setattr("yt_mcp.tracking.require_policy", lambda *args: {})
     store = Store(tmp_path / "state.sqlite3")
     store.initialize()
@@ -42,13 +48,13 @@ def test_revoked_approval_purges_statistics(tmp_path, monkeypatch):
     watch(store, owner, target)
     with store.transaction() as conn:
         conn.execute("INSERT INTO competitor_snapshots VALUES (?,?,?,?,?,?,?)",
-                     (owner["id"], target, "2026-01-01", 1, 10, 20, 30))
+                     (owner["id"], target, "2026-01-01", time.time(), 10, 20, 30))
 
     def rejected(*args):
-        raise ValueError("approval revoked")
+        raise error
 
     monkeypatch.setattr("yt_mcp.tracking.require_policy", rejected)
     with pytest.raises(ValueError):
         history(store, owner, target)
     with store.connection() as conn:
-        assert conn.execute("SELECT count(*) FROM competitor_snapshots").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM competitor_snapshots").fetchone()[0] == remaining
