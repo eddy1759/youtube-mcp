@@ -367,6 +367,8 @@ uv run yt-mcp approvals inspect APPROVAL_ID
 uv run yt-mcp approvals approve APPROVAL_ID
 ~~~
 
+Run `uv run yt-mcp approvals set-passphrase` once to require a passphrase for every confirmed CLI action. Without it, any program able to open a terminal as you can approve. Never give the passphrase to an AI client.
+
 Alternatively, use the authenticated browser portal. The worker performs a resumable private upload in 16 MiB chunks, checks processing, applies the approved optional post-upload operations and changes visibility last. It checkpoints confirmed progress and pauses uncertain outcomes for reconciliation rather than blindly duplicating writes.
 
 Monitor with `yt_publish_workflow_status` or the owner CLI:
@@ -429,7 +431,7 @@ All optional providers require their own setup. Use the same data directory and 
 - **Media isolation:** staged assets are registered by ID and hashed; the URL importer validates public DNS addresses and redirects. It is not a YouTube downloader. Only import media you are permitted to use.
 - **Failure handling:** quota-aware deferral, fenced job leases, resumable checkpoints and reconciliation boundaries reduce accidental duplicate effects. No cross-provider atomic transaction is promised.
 
-The CLI approval boundary assumes the MCP client does not have unrestricted access to the owner's OS account. A coding agent with unrestricted shell access can potentially invoke the same CLI commands as the owner. Restrict shell access, protect local secrets and require explicit human review.
+The CLI approval boundary assumes the MCP client does not have unrestricted access to the owner's OS account. A coding agent with unrestricted shell access can potentially invoke the same CLI commands as the owner. An owner passphrase (`yt-mcp approvals set-passphrase`) stops it from confirming them, but not from editing local files or the database directly; for a full barrier, run the agent under a different OS account. Restrict shell access, protect local secrets and require explicit human review.
 
 Keep the worker, credential vault, OAuth storage and backups under appropriate local permissions. Do not log tokens, authorization codes or tunnel inspection data. Client revocation does not cancel already approved or executing jobs.
 

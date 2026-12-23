@@ -1,6 +1,9 @@
 """User-operated authentication commands; never exposed as MCP tools."""
 import argparse
+import hashlib
+import hmac
 import json
+import os
 import sys
 from getpass import getpass
 from pathlib import Path
@@ -20,12 +23,27 @@ from yt_mcp.tracking import list_watch, unwatch, watch
 from yt_mcp.transcription import KEY_SERVICE
 
 
-def confirm(parser, word, prompt):
-    # shortcut: blocks piped input, not a process faking a terminal; use the portal for a hard boundary.
+def passphrase_hash(value, salt):
+    return hashlib.scrypt(value.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+def check_passphrase(parser, store):
+    with store.connection() as conn:
+        row = conn.execute("SELECT salt,hash FROM owner_passphrase").fetchone()
+    if row and not hmac.compare_digest(
+        passphrase_hash(getpass("Owner passphrase: "), row["salt"]), row["hash"]
+    ):
+        parser.exit(1, "Wrong passphrase\n")
+
+
+def confirm(parser, store, word, prompt):
+    # A program can fake a terminal, but cannot answer the optional owner passphrase.
+    # shortcut: code running as this OS user can still edit the database; use a separate account.
     if not sys.stdin.isatty():
         parser.exit(1, "Owner confirmation requires an interactive terminal\n")
     if input(prompt) != word:
         parser.exit(1, "Not confirmed\n")
+    check_passphrase(parser, store)
 
 
 def main() -> None:
@@ -59,6 +77,7 @@ def main() -> None:
     for action in ("inspect", "approve"):
         command = approval_actions.add_parser(action)
         command.add_argument("approval_id")
+    approval_actions.add_parser("set-passphrase")
     transcription = groups.add_parser("transcription")
     trans_actions = transcription.add_subparsers(dest="action", required=True)
     trans_actions.add_parser("set-key")
@@ -112,7 +131,7 @@ def main() -> None:
         result = workflow_progress(store, args.job_id)
         if args.action != "status":
             print(json.dumps(result, indent=2))
-            confirm(parser, args.action.upper(), f"Type {args.action.upper()} to confirm: ")
+            confirm(parser, store, args.action.upper(), f"Type {args.action.upper()} to confirm: ")
             result = control_workflow(store, args.job_id, args.action)
     elif args.group == "transcription":
         if args.action == "set-key":
@@ -126,26 +145,37 @@ def main() -> None:
                 result = [dict(row) for row in conn.execute("SELECT * FROM transcription_cleanup")]
     elif args.group == "approvals":
         manager = Approvals(store)
-        result = manager.inspect(args.approval_id)
+        if args.action == "set-passphrase":
+            confirm(parser, store, "SET", "Type SET to choose a new owner passphrase: ")
+            value = getpass("New passphrase (at least 8 characters): ")
+            if len(value) < 8 or getpass("Repeat it: ") != value:
+                parser.exit(1, "Too short or not the same; nothing changed\n")
+            salt = os.urandom(16)
+            with store.transaction() as conn:
+                conn.execute("INSERT OR REPLACE INTO owner_passphrase VALUES (1,?,?)",
+                             (salt, passphrase_hash(value, salt)))
+            result = {"status": "configured"}
+        else:
+            result = manager.inspect(args.approval_id)
         if args.action == "approve" and result["status"] == "pending":
             print(json.dumps(result, indent=2))
-            confirm(parser, "APPROVE", "Type APPROVE to authorize exactly this operation: ")
+            confirm(parser, store, "APPROVE", "Type APPROVE to authorize exactly this operation: ")
             result = {"job_id": manager.approve(args.approval_id)}
     elif args.group == "assets":
         library = Assets(store, settings.workspace)
         if args.action == "add":
             result = library.register(args.path)
         elif args.action == "import-url":
-            confirm(parser, "IMPORT", "Type IMPORT to confirm you have rights to this media: ")
+            confirm(parser, store, "IMPORT", "Type IMPORT to confirm you have rights to this media: ")
             result = import_url(library, args.url, args.extension)
         elif args.action == "remove":
             print(json.dumps(library.get(args.asset_id), indent=2))
-            confirm(parser, "REMOVE", "Type REMOVE to permanently delete this file: ")
+            confirm(parser, store, "REMOVE", "Type REMOVE to permanently delete this file: ")
             result = library.remove(args.asset_id)
         elif args.action == "prune":
             rows, leftovers = library.unused(args.older_than_days)
             print(json.dumps({"assets": rows, "leftovers": [path.name for path in leftovers]}, indent=2))
-            confirm(parser, "PRUNE", "Type PRUNE to permanently delete everything listed: ")
+            confirm(parser, store, "PRUNE", "Type PRUNE to permanently delete everything listed: ")
             result = library.prune(rows, leftovers)
         else:
             result = library.list()

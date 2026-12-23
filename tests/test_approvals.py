@@ -1,4 +1,5 @@
 import io
+from types import SimpleNamespace
 
 import pytest
 
@@ -44,6 +45,30 @@ def test_piped_input_cannot_approve(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         main()
     assert Approvals(store).inspect(request)["status"] == "pending"
+
+
+def test_faked_terminal_needs_the_owner_passphrase(tmp_path, monkeypatch):
+    monkeypatch.setenv("YT_MCP_DATA_DIR", str(tmp_path))
+    store = Store(tmp_path / "state.sqlite3")
+    store.initialize()
+    request = Approvals(store).prepare("upload", "key", {})["approval_id"]
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+
+    def run(*args, typed, secrets):
+        answers = iter(secrets)
+        monkeypatch.setattr("sys.argv", ["yt-mcp", "approvals", *args])
+        monkeypatch.setattr("builtins.input", lambda prompt: typed)
+        monkeypatch.setattr("yt_mcp.cli.getpass", lambda prompt: next(answers))
+        main()
+
+    run("set-passphrase", typed="SET", secrets=["correct horse", "correct horse"])
+    with pytest.raises(SystemExit):
+        run("approve", request, typed="APPROVE", secrets=["guess"])
+    with pytest.raises(SystemExit):
+        run("set-passphrase", typed="SET", secrets=["guess", "attacker1", "attacker1"])
+    assert Approvals(store).inspect(request)["status"] == "pending"
+    run("approve", request, typed="APPROVE", secrets=["correct horse"])
+    assert Approvals(store).inspect(request)["status"] == "approved"
 
 
 def test_metadata_validation():
