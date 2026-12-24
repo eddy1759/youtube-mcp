@@ -47,18 +47,21 @@ class PortalStore:
         if not isinstance(client, str) or not 1 <= len(client) <= 2048:
             return False
         now = time.time()
-        with self.store.transaction() as conn:
+        with self.store.connection() as conn:
             row = conn.execute(
-                "SELECT blocked,revoked_at,capabilities_json FROM remote_clients WHERE client_id=?",
+                "SELECT blocked,revoked_at,capabilities_json,last_seen FROM remote_clients WHERE client_id=?",
                 (client,),
             ).fetchone()
-            if row and (row["blocked"] or row["revoked_at"] is not None):
-                return False
-            conn.execute(
-                "INSERT INTO remote_clients(client_id,first_seen,last_seen,blocked) "
-                "VALUES (?,?,?,0) ON CONFLICT(client_id) DO UPDATE SET last_seen=excluded.last_seen",
-                (client, now, now),
-            )
+        if row and (row["blocked"] or row["revoked_at"] is not None):
+            return False
+        # Listing tools checks every tool, so do not write to disk each time.
+        if row is None or now - row["last_seen"] >= 60:
+            with self.store.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO remote_clients(client_id,first_seen,last_seen,blocked) "
+                    "VALUES (?,?,?,0) ON CONFLICT(client_id) DO UPDATE SET last_seen=excluded.last_seen",
+                    (client, now, now),
+                )
         if tool is None:
             return True
         try:
