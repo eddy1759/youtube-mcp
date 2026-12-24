@@ -1,8 +1,9 @@
 """Official analytics reports, without fabricated values or derived metrics."""
-from datetime import date
+from datetime import date, datetime
 
 import httpx
 
+from yt_mcp.quota import PACIFIC
 from yt_mcp.youtube import YouTubeAPIError
 
 BASE = "https://youtubeanalytics.googleapis.com/v2/reports"
@@ -26,7 +27,7 @@ PRESETS = {
 
 def report(client: httpx.Client, token: str, start: date, end: date, preset: str,
            video_id: str | None = None, max_results: int = 50, start_index: int = 1) -> dict:
-    if start > end or end > date.today():
+    if start > end or end > datetime.now(PACIFIC).date():
         raise ValueError("Invalid analytics date range")
     if preset not in PRESETS or not 1 <= max_results <= 200 or start_index < 1:
         raise ValueError("Invalid analytics query")
