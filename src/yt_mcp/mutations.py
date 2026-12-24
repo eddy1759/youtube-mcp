@@ -88,8 +88,8 @@ def approved_handler(store: Store, operation, *, scope: str = MANAGE_SCOPE):
         channel = Channels(store).resolve(p["channel_alias"])
         if channel["id"] != p["channel_id"] or channel["youtube_id"] != p["youtube_id"]:
             raise ValueError("CHANNEL_CHANGED")
-        token = access_token(store, channel, scope)
         with deferring(), httpx.Client() as client:
+            token = access_token(store, channel, scope)
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
             if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
                 raise ValueError("CHANNEL_CHANGED")

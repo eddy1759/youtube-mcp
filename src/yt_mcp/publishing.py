@@ -10,7 +10,7 @@ import httpx
 from filelock import FileLock, Timeout
 
 from yt_mcp.assets import Assets
-from yt_mcp.auth import UPLOAD_SCOPE, access_token, os_keyring
+from yt_mcp.auth import UPLOAD_SCOPE, TokenRefreshUnavailable, access_token, os_keyring
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Claim, Store
 from yt_mcp.quota import QuotaExceeded, QuotaManager, quota_window
@@ -36,9 +36,11 @@ class DeferredJob(RuntimeError):
 
 @contextmanager
 def deferring():
-    """Wait for the daily reset instead of failing a job when the quota runs out."""
+    """Retry a job later when the quota runs out or Google cannot refresh the token yet."""
     try:
         yield
+    except TokenRefreshUnavailable as exc:
+        raise DeferredJob(str(exc), time.time() + 60) from None
     except QuotaExceeded as exc:
         raise DeferredJob("QUOTA_EXCEEDED", exc.reset_at.timestamp()) from None
     except YouTubeAPIError as exc:
@@ -74,7 +76,8 @@ def upload_handler(store: Store, assets: Assets):
         path = assets.path(asset["id"])
         backend = os_keyring()
         quota = QuotaManager(store, selected["project_id"])
-        token = access_token(store, selected, UPLOAD_SCOPE)
+        with deferring():
+            token = access_token(store, selected, UPLOAD_SCOPE)
         with store.connection() as conn:
             row = conn.execute("SELECT * FROM upload_checkpoints WHERE job_id=?",
                                (claim.id,)).fetchone()

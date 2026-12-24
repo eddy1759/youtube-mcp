@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 import keyring
 from filelock import FileLock
+from google.auth.exceptions import TransportError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -21,6 +22,10 @@ ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly"
 MANAGE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 MONETARY_SCOPE = "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"
 SERVICE = "youtube-mcp.google-oauth"
+
+
+class TokenRefreshUnavailable(RuntimeError):
+    """Google could not be reached; the stored authorization may still be fine."""
 
 
 def os_keyring():
@@ -115,5 +120,7 @@ def access_token(store: Store, channel: dict, required_scope: str = SCOPE) -> st
             if not credentials.token:
                 raise RuntimeError("Missing access token")
             return credentials.token
-        except Exception:  # noqa: BLE001 - redact credential/provider failures
+        except Exception as exc:  # noqa: BLE001 - redact credential/provider failures
+            if isinstance(exc, TransportError) or getattr(exc, "retryable", False):
+                raise TokenRefreshUnavailable("TOKEN_REFRESH_UNAVAILABLE") from None
             raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED") from None
