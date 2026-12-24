@@ -232,15 +232,11 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         try:
             fields = await read_owner_form(request, current, {"csrf", "alias", "scope"}, {"scope"})
             alias = fields.get("alias", [""])[0]
-            channel = Channels(store).resolve(alias)
-            existing_scopes = set(channel_status(store, channel)["scopes"])
+            Channels(store).resolve(alias)
             selected = set(fields.get("scope", []))
             if selected - CHANNEL_SCOPE_OPTIONS.keys():
                 raise ValueError("Invalid permission selection")
-            optional_scopes = {scope for scope, _ in CHANNEL_SCOPE_OPTIONS.values()}
-            scopes = sorted((existing_scopes & optional_scopes) | {
-                CHANNEL_SCOPE_OPTIONS[key][0] for key in selected
-            })
+            scopes = sorted(CHANNEL_SCOPE_OPTIONS[key][0] for key in selected)
             state, browser, verifier, nonce = portal.begin(
                 "channel", {"alias": alias, "scopes": scopes, "mode": "reauthorize"}
             )

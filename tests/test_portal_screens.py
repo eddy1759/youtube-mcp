@@ -1,13 +1,16 @@
 import os
 import re
 import time
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastmcp import FastMCP
 from starlette.testclient import TestClient
 
-from yt_mcp import portal_screens
+from yt_mcp import portal, portal_screens
 from yt_mcp.assets import Assets
+from yt_mcp.auth import MANAGE_SCOPE, UPLOAD_SCOPE
+from yt_mcp.channels import Channels
 from yt_mcp.db.store import Store
 from yt_mcp.portal import SESSION, attach_portal
 from yt_mcp.portal_store import PortalStore
@@ -24,7 +27,7 @@ class Workspace:
         self.source = tmp_path / "clip.mp4"
         self.source.write_bytes(b"video")
         mcp = FastMCP("test")
-        attach_portal(mcp, self.store, self.portal, ORIGIN, "123", {}, {}, frozenset(), library=self.library)
+        attach_portal(mcp, self.store, self.portal, ORIGIN, "123", {}, {"client_id": "web"}, frozenset(), library=self.library)
         self.client = TestClient(mcp.http_app(), base_url=ORIGIN, follow_redirects=False)
         self.token = self.portal.session("123")
         self.csrf = self.portal.get(self.token, "123")["csrf"]
@@ -128,3 +131,13 @@ def test_missing_vault_does_not_break_the_keys_screen(workspace, monkeypatch):
                                   "/portal/media?days=abc"])
 def test_bad_addresses_are_not_found(workspace, path):
     assert workspace.client.get(path).status_code == 404
+
+
+def test_unchecked_permission_is_not_requested_again(workspace, monkeypatch):
+    Channels(workspace.store).add(alias="main", youtube_id="UC1", title="Main",
+                                  uploads_playlist_id="UU1", project_id="p")
+    monkeypatch.setattr(portal, "channel_status", lambda *args: {"scopes": [MANAGE_SCOPE, UPLOAD_SCOPE]})
+    response = workspace.post("/portal/channels/reauthorize", alias="main", scope="upload")
+    query = parse_qs(urlsplit(response.headers["location"]).query)
+    assert UPLOAD_SCOPE in query["scope"][0] and MANAGE_SCOPE not in query["scope"][0]
+    assert "include_granted_scopes" not in query
