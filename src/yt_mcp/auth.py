@@ -1,7 +1,13 @@
 """Read-only installed-app OAuth. Credential files are never exposed through MCP."""
 import json
+import queue
+import threading
 import uuid
+import webbrowser
 from pathlib import Path
+from socketserver import ThreadingMixIn
+from urllib.parse import parse_qs
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import httpx
 import keyring
@@ -39,6 +45,46 @@ def os_keyring():
     return backend
 
 
+class CallbackServer(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+
+class QuietHandler(WSGIRequestHandler):
+    def log_message(self, *args):
+        """The request line contains the authorization code, so never print it."""
+
+
+def browser_sign_in(flow: InstalledAppFlow, *, wait_seconds: float = 600, **options) -> Credentials:
+    """Google's own helper reads a single connection, so an empty browser pre-connection hangs it."""
+    replies = queue.Queue()
+
+    def reply(environ, start_response):
+        query = parse_qs(environ.get("QUERY_STRING", ""))
+        if query.get("state") != [state]:
+            start_response("404 Not Found", [("Content-Type", "text/plain")])
+            return [b"Not found"]
+        replies.put(environ["QUERY_STRING"])
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"Google replied. Go back to the terminal to see the result."]
+
+    with make_server("127.0.0.1", 0, reply, server_class=CallbackServer, handler_class=QuietHandler) as server:
+        flow.redirect_uri = f"http://127.0.0.1:{server.server_port}/"
+        url, state = flow.authorization_url(**options)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            print(f"Open this Google authorization URL in your browser: {url}", flush=True)
+            webbrowser.open(url)
+            answer = replies.get(timeout=wait_seconds)
+        except queue.Empty:
+            raise RuntimeError("Google sign-in was not finished in time; run the command again") from None
+        finally:
+            server.shutdown()
+    # The library insists on https, although Google returns to this computer over http.
+    flow.fetch_token(authorization_response=flow.redirect_uri.replace("http", "https", 1) + "?" + answer)
+    return flow.credentials
+
+
 def connect_channel(store: Store, alias: str, client_secrets: Path, *,
                     upload: bool = False, analytics: bool = False, manage: bool = False, monetary: bool = False,
                     reconnect: bool = False) -> dict:
@@ -68,10 +114,7 @@ def connect_channel(store: Store, alias: str, client_secrets: Path, *,
     if existing and existing["project_id"] != project_id:
         raise ValueError("OAuth project must match existing channel connection")
     flow = InstalledAppFlow.from_client_config(config, scopes=scopes, autogenerate_code_verifier=True)
-    credentials = flow.run_local_server(
-        host="127.0.0.1", port=0, access_type="offline", prompt="consent",
-        authorization_prompt_message="Open this Google authorization URL in your browser: {url}",
-    )
+    credentials = browser_sign_in(flow, access_type="offline", prompt="consent")
     if not credentials.refresh_token or not credentials.token:
         raise RuntimeError("Google did not grant offline access; authorize again")
     if not credentials.has_scopes(scopes):
