@@ -51,3 +51,15 @@ def test_crashed_render_restarts_but_stops_after_three_attempts(store):
             conn.execute("UPDATE jobs SET lease_until=0 WHERE id=?", (job,))
         store.recover_expired()
         assert store.get(job)["status"] == expected
+
+
+def test_publish_stops_after_repeated_crashes_but_not_after_waiting(store):
+    job = store.enqueue("publish_workflow", "key", {})
+    for _ in range(12):
+        store.defer(store.claim("worker", ("publish_workflow",)), 0, "VIDEO_PROCESSING")
+    for expected in ["pending"] * 9 + ["reconciliation_required"]:
+        assert store.claim("worker", ("publish_workflow",)).id == job
+        with store.transaction() as conn:
+            conn.execute("UPDATE jobs SET lease_until=0 WHERE id=?", (job,))
+        store.recover_expired()
+        assert store.get(job)["status"] == expected

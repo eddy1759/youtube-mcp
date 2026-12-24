@@ -47,18 +47,21 @@ class PortalStore:
         if not isinstance(client, str) or not 1 <= len(client) <= 2048:
             return False
         now = time.time()
-        with self.store.transaction() as conn:
+        with self.store.connection() as conn:
             row = conn.execute(
-                "SELECT blocked,revoked_at,capabilities_json FROM remote_clients WHERE client_id=?",
+                "SELECT blocked,revoked_at,capabilities_json,last_seen FROM remote_clients WHERE client_id=?",
                 (client,),
             ).fetchone()
-            if row and (row["blocked"] or row["revoked_at"] is not None):
-                return False
-            conn.execute(
-                "INSERT INTO remote_clients(client_id,first_seen,last_seen,blocked) "
-                "VALUES (?,?,?,0) ON CONFLICT(client_id) DO UPDATE SET last_seen=excluded.last_seen",
-                (client, now, now),
-            )
+        if row and (row["blocked"] or row["revoked_at"] is not None):
+            return False
+        # Listing tools checks every tool, so do not write to disk each time.
+        if row is None or now - row["last_seen"] >= 60:
+            with self.store.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO remote_clients(client_id,first_seen,last_seen,blocked) "
+                    "VALUES (?,?,?,0) ON CONFLICT(client_id) DO UPDATE SET last_seen=excluded.last_seen",
+                    (client, now, now),
+                )
         if tool is None:
             return True
         try:
@@ -257,6 +260,15 @@ class PortalStore:
                 )
                 return dict(row)
         return None
+
+    def is_session(self, token, subject):
+        """Read-only check, cheap enough to run while under load."""
+        if not token:
+            return False
+        with self.store.connection() as conn:
+            return conn.execute(
+                "SELECT 1 FROM portal_sessions WHERE token_hash=? AND subject=? AND expires_at>?",
+                (hashed(token), subject, time.time())).fetchone() is not None
 
     def active_sessions(self, subject):
         with self.store.connection() as conn:

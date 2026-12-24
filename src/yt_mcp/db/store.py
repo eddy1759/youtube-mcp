@@ -13,6 +13,9 @@ RENDER_KINDS = ("media", "short", "production", "narration", "storyboard_product
 # No external writes, so a crashed run can simply start again.
 REPLAYABLE_KINDS = (*RENDER_KINDS, "diagnostics", "competitor_snapshot")
 
+# Attempts restart after every clean wait, so this counts crashes in a row, not normal polling.
+MAX_PUBLISH_ATTEMPTS = 10
+
 
 class IdempotencyConflict(ValueError):
     pass
@@ -167,17 +170,17 @@ class Store:
             now = time.time()
             cursor = conn.execute(
                 f"UPDATE jobs SET status=CASE WHEN kind IN ({marks}) AND attempts<3 THEN 'pending' "
-                "WHEN kind='private_upload' AND EXISTS "
+                "WHEN kind='private_upload' AND attempts<? AND EXISTS "
                 "(SELECT 1 FROM upload_checkpoints u WHERE u.job_id=jobs.id "
                 "AND u.state IN ('active','complete')) THEN 'pending' "
-                "WHEN kind='publish_workflow' AND NOT EXISTS "
+                "WHEN kind='publish_workflow' AND attempts<? AND NOT EXISTS "
                 "(SELECT 1 FROM publish_steps s WHERE s.job_id=jobs.id AND s.state='in_flight') "
                 "AND NOT EXISTS (SELECT 1 FROM upload_checkpoints u WHERE u.job_id=jobs.id "
                 "AND u.state='initiating') THEN 'pending' "
                 "ELSE 'reconciliation_required' END,owner=NULL,"
                 "lease_until=NULL,fence=fence+1,updated_at=?"
                 " WHERE status='running' AND lease_until<=?",
-                (*REPLAYABLE_KINDS, now, now),
+                (*REPLAYABLE_KINDS, MAX_PUBLISH_ATTEMPTS, MAX_PUBLISH_ATTEMPTS, now, now),
             )
             return cursor.rowcount
 
@@ -194,7 +197,7 @@ class Store:
         with self.transaction() as conn:
             now = time.time()
             cursor = conn.execute(
-                "UPDATE jobs SET status='pending',owner=NULL,lease_until=NULL,error_code=?,"
+                "UPDATE jobs SET status='pending',owner=NULL,lease_until=NULL,attempts=0,error_code=?,"
                 "updated_at=? WHERE id=? AND owner=? AND fence=? AND status='running' AND lease_until>?",
                 (error_code, now, claim.id, claim.owner, claim.fence, now),
             )

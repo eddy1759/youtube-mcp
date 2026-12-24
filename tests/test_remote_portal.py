@@ -77,6 +77,9 @@ def test_real_remote_app_discovery_and_portal(tmp_path, monkeypatch):
         portal.observe_client("dashboard-client", "Claude Desktop")
         portal.record_grant("dashboard-client", "grant-dashboard")
         dashboard = client.get("/portal")
+        # Browsers send "Origin: null" from no-referrer pages, and form-action also covers the Google redirect.
+        assert dashboard.headers["referrer-policy"] == "same-origin"
+        assert "form-action 'self' https://accounts.google.com;" in dashboard.headers["content-security-policy"]
         assert "My channel" in dashboard.text
         assert "Connect YouTube channel" in dashboard.text
         assert "Permanently revoke" in dashboard.text

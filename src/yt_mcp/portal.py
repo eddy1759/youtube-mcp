@@ -15,6 +15,7 @@ from google.oauth2 import id_token
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
+from yt_mcp import portal_screens as screens
 from yt_mcp.approvals import Approvals
 from yt_mcp.channel_oauth import (
     CHANNEL_SCOPE_OPTIONS,
@@ -25,19 +26,32 @@ from yt_mcp.channel_oauth import (
 )
 from yt_mcp.channels import ALIAS, Channels
 from yt_mcp.portal_ui import CSS, LOGO, form, hidden, page
+from yt_mcp.publish_controls import control_workflow
 from yt_mcp.remote_permissions import DEFAULT
 
 SESSION = "__Host-yt-mcp-session"
 LOGIN = "__Host-yt-mcp-login"
 CHANNEL_LOGIN = "__Host-yt-mcp-channel-login"
 logger = logging.getLogger(__name__)
+RETURN_TO = {"job": "/portal/jobs", "media": "/portal/media", "key": "/portal/keys"}
+UNCERTAIN = ("YouTube may already have accepted the last change. Check the video in YouTube Studio "
+             "before trying again.")
+REASONS = {
+    "ASSET_IN_USE": "A queued job or pending approval still needs this file.",
+    "CLEANUP_LIST_CHANGED": "The list of unused files changed. Review it again before deleting.",
+    "INVALID_API_KEY": "That does not look like an API key. Nothing was saved.",
+    "AMBIGUOUS_WRITE_REQUIRES_MANUAL_RECONCILIATION": UNCERTAIN,
+    "AMBIGUOUS_UPLOAD_REQUIRES_MANUAL_RECONCILIATION": UNCERTAIN,
+}
 
 
 def html(title, body, status=200):
+    # Browsers send "Origin: null" from a no-referrer page, which our own origin check refuses.
+    # They also apply form-action to the redirect that takes a channel form to Google.
     return HTMLResponse(page(title, body), status_code=status, headers={
         "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; "
-        "style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-        "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+        "style-src 'self'; img-src 'self'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
+        "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
     })
 
@@ -70,7 +84,8 @@ def verify_google(config, origin, code, login, owner):
         raise ValueError("Account not authorized")
 
 
-def attach_portal(mcp, store, portal, origin, owner, config, channel_config, capabilities, auth_provider=None):
+def attach_portal(mcp, store, portal, origin, owner, config, channel_config, capabilities, auth_provider=None,
+                  library=None):
     def session(request):
         return portal.get(request.cookies.get(SESSION), owner)
 
@@ -217,15 +232,11 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         try:
             fields = await read_owner_form(request, current, {"csrf", "alias", "scope"}, {"scope"})
             alias = fields.get("alias", [""])[0]
-            channel = Channels(store).resolve(alias)
-            existing_scopes = set(channel_status(store, channel)["scopes"])
+            Channels(store).resolve(alias)
             selected = set(fields.get("scope", []))
             if selected - CHANNEL_SCOPE_OPTIONS.keys():
                 raise ValueError("Invalid permission selection")
-            optional_scopes = {scope for scope, _ in CHANNEL_SCOPE_OPTIONS.values()}
-            scopes = sorted((existing_scopes & optional_scopes) | {
-                CHANNEL_SCOPE_OPTIONS[key][0] for key in selected
-            })
+            scopes = sorted(CHANNEL_SCOPE_OPTIONS[key][0] for key in selected)
             state, browser, verifier, nonce = portal.begin(
                 "channel", {"alias": alias, "scopes": scopes, "mode": "reauthorize"}
             )
@@ -296,8 +307,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         csrf = current["csrf"]
 
         channel_rows = []
-        for channel in Channels(store).list():
-            status = channel_status(store, channel)
+        # The credential vault and its lock can block for seconds, so keep them off the event loop.
+        connected = await run_in_threadpool(
+            lambda: [(channel, channel_status(store, channel)) for channel in Channels(store).list()])
+        for channel, status in connected:
             scope_text = ", ".join(scope.rsplit("/", 1)[-1] for scope in status["scopes"]) or "No scopes detected"
             default = '<span class="pill">Default channel</span>' if channel["is_default"] else form(
                 "/portal/channel-default", csrf, channel["alias"], "Make default", "DEFAULT"
@@ -317,7 +330,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         )
         channel_connect_form = (
             '<form method="post" action="/portal/channels/connect">' + hidden("csrf", csrf)
-            + '<label>Channel alias<input name="alias" required maxlength="64" pattern="[a-z0-9][a-z0-9_-]{0,63}"></label>'
+            + '<label>Channel alias<input name="alias" required maxlength="64" pattern="[a-z0-9][a-z0-9_\\-]{0,63}"></label>'
             + '<p class="small">Read-only access is always included. Select additional permissions only when needed.</p>'
             + scope_inputs + '<button type="submit">Connect YouTube channel</button></form>'
         )
@@ -407,8 +420,42 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                     'This may change your YouTube channel.</p><pre>' + payload + '</pre>' + controls
                     + '<a href="/portal">Back to workspace</a></section>')
 
+    def number(request, name, default, limit):
+        value = int(request.query_params.get(name, default))
+        if not 1 <= value <= limit:
+            raise ValueError("Out of range")
+        return value
+
+    def add_screen(path, title, render):
+        async def show(request):
+            current = session(request)
+            if not current:
+                return signin()
+            try:
+                return html(title, await run_in_threadpool(render, request, current["csrf"]))
+            except ValueError:
+                return html("Not found", '<section class="panel"><h1>Page not found.</h1>'
+                            '<a href="/portal">Back to workspace</a></section>', 404)
+        mcp.custom_route(path, methods=["GET"])(show)
+
+    add_screen("/portal/jobs", "Jobs", lambda request, csrf: screens.jobs(
+        store, request.query_params.get("status", ""), number(request, "page", 1, 10_000)))
+    add_screen("/portal/jobs/{job_id}", "Job", lambda request, csrf: screens.job(
+        store, request.path_params["job_id"], csrf))
+    add_screen("/portal/media", "Media", lambda request, csrf: screens.media(
+        library, number(request, "days", 30, 3650), number(request, "page", 1, 10_000), csrf))
+    add_screen("/portal/keys", "Keys", lambda request, csrf: screens.keys(csrf))
+
+    def prune(target):
+        days = int(target.split(":")[0])
+        rows, leftovers, token = screens.cleanup_plan(library, days)
+        if not hmac.compare_digest(token.encode(), target.encode()):
+            raise ValueError("CLEANUP_LIST_CHANGED")
+        library.prune(rows, leftovers)
+
     async def action(request, operation):
         current = session(request)
+        back = RETURN_TO.get(operation.split("_")[0], "/portal")
         try:
             multi = {"capability"} if operation == "grants" else set()
             allowed = {"csrf"}
@@ -418,6 +465,8 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                 allowed.add("confirm")
             if operation == "grants":
                 allowed.add("capability")
+            if operation == "key_set":
+                allowed = {"csrf", "target", "value"}
             fields = await read_owner_form(request, current, allowed, multi)
             if operation == "logout":
                 portal.logout(request.cookies.get(SESSION, ""))
@@ -475,21 +524,47 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                                + ("Google did not confirm provider-token revocation; review the Google account's third-party access." if result["google_revoked"] is False else ""))
                     return html("Channel detached with a warning", '<section class="panel"><h1>Channel detached.</h1><p>'
                                 + escape(warning) + '</p><a href="/portal">Back to workspace</a></section>')
+            elif operation.startswith("job_"):
+                verb = operation.removeprefix("job_")
+                if fields.get("confirm", [""])[0] != verb.upper():
+                    raise ValueError("Confirmation required")
+                control_workflow(store, target, verb)
+                portal.audit_event("publishing_" + verb, target)
+                back = "/portal/jobs/" + target
+            elif operation == "media_remove":
+                if fields.get("confirm", [""])[0] != "REMOVE":
+                    raise ValueError("Confirmation required")
+                await run_in_threadpool(library.remove, target)
+                portal.audit_event("media_removed", target)
+            elif operation == "media_prune":
+                if fields.get("confirm", [""])[0] != "PRUNE":
+                    raise ValueError("Confirmation required")
+                await run_in_threadpool(prune, target)
+                portal.audit_event("media_cleaned_up", target.split(":")[0] + " days")
+            elif operation == "key_set":
+                await run_in_threadpool(screens.change_key, target, fields.get("value", [""])[0])
+                portal.audit_event("key_saved", target)
+            elif operation == "key_remove":
+                if fields.get("confirm", [""])[0] != "REMOVE":
+                    raise ValueError("Confirmation required")
+                await run_in_threadpool(screens.change_key, target, None)
+                portal.audit_event("key_removed", target)
             else:
                 raise ValueError("Unsupported owner action")
         except PermissionError:
             return html("Forbidden", '<section class="panel"><h1>Owner authorization required.</h1><a href="/portal">Sign in</a></section>', 403)
-        except (ValueError, KeyError, UnicodeError):
-            return html("Not completed", '<section class="panel"><h1>Action not completed.</h1>'
-                        '<p>The request may have expired, the item may no longer be available, or confirmation failed.</p>'
-                        '<a href="/portal">Return to workspace</a></section>', 400)
+        except (ValueError, KeyError, UnicodeError) as exc:
+            reason = REASONS.get(str(exc), "The request may have expired, the item may no longer be available, "
+                                 "or confirmation failed.")
+            return html("Not completed", '<section class="panel"><h1>Action not completed.</h1><p>' + reason
+                        + '</p><a href="' + back + '">Go back</a></section>', 400)
         except Exception:
             logger.exception("Owner portal action failed")
             return html("Action needs attention", '<section class="panel"><h1>Action needs attention.</h1>'
                         '<p>Local controls remain in effect where applicable. Check the server logs for the '
                         'redacted operational failure and review the workspace state.</p>'
                         '<a href="/portal">Return to workspace</a></section>', 500)
-        return RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
+        return RedirectResponse(back, 303, headers={"Cache-Control": "no-store"})
 
     for route, operation in (
         ("/portal/approve", "approve"), ("/portal/block", "block"),
@@ -498,6 +573,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         ("/portal/channel-default", "channel_default"),
         ("/portal/channel-disconnect", "channel_disconnect"),
         ("/portal/sessions/revoke", "sessions"), ("/portal/logout", "logout"),
+        ("/portal/jobs/pause", "job_pause"), ("/portal/jobs/resume", "job_resume"),
+        ("/portal/jobs/cancel", "job_cancel"), ("/portal/jobs/retry", "job_retry"),
+        ("/portal/media/remove", "media_remove"), ("/portal/media/prune", "media_prune"),
+        ("/portal/keys/set", "key_set"), ("/portal/keys/remove", "key_remove"),
     ):
         async def handler(request, op=operation):
             return await action(request, op)

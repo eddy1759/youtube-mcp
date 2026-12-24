@@ -39,7 +39,7 @@ def control_workflow(store, job_id, action):
         if conn.execute("SELECT 1 FROM upload_checkpoints WHERE job_id=? AND state='initiating'",
                         (job_id,)).fetchone():
             raise ValueError("AMBIGUOUS_UPLOAD_REQUIRES_MANUAL_RECONCILIATION")
-        conn.execute("UPDATE jobs SET status='pending',owner=NULL,lease_until=NULL,"
+        conn.execute("UPDATE jobs SET status='pending',owner=NULL,lease_until=NULL,attempts=0,"
                      "fence=fence+1,error_code=NULL,updated_at=? WHERE id=?", (time.time(), job_id))
         conn.execute("DELETE FROM job_wakeups WHERE job_id=?", (job_id,))
         return {"job_id": job_id, "status": "pending"}

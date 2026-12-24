@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from yt_mcp.youtube import YouTubeAPIError
+from yt_mcp.youtube import YouTubeAPIError, quota_exceeded
 
 CHUNK = 16 * 1024 * 1024
 INIT = "https://www.googleapis.com/upload/youtube/v3/videos"
@@ -58,13 +58,8 @@ def send(client: httpx.Client, method: str, url: str, token: str, **kwargs) -> h
 def check_error(response: httpx.Response) -> None:
     if response.status_code in (404, 410):
         raise ReconciliationRequired("UPLOAD_SESSION_EXPIRED")
-    if response.status_code == 403:
-        try:
-            reasons = {x.get("reason") for x in response.json()["error"]["errors"]}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            reasons = set()
-        if "quotaExceeded" in reasons:
-            raise UploadQuota("QUOTA_EXCEEDED")
+    if quota_exceeded(response):
+        raise UploadQuota("QUOTA_EXCEEDED")
     if response.status_code in (401, 408, 429) or response.status_code >= 500:
         raise UploadRetry("UPLOAD_RETRYABLE")
     raise ReconciliationRequired(f"UPLOAD_HTTP_{response.status_code}")

@@ -2,16 +2,28 @@
 import time
 from urllib.parse import urlsplit
 
+from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 
 
 class HTTPGuard:
-    def __init__(self, app, origin, limit=120):
+    def __init__(self, app, origin, limit=120, is_owner=lambda request: False):
         self.app = app
         self.origin = origin
         self.host = urlsplit(origin).netloc.lower().encode()
         self.limit = limit
+        self.is_owner = is_owner
         self.buckets = {}
+
+    def allow(self, bucket):
+        now = time.monotonic()
+        started, count = self.buckets.get(bucket, (now, 0))
+        if now - started >= 60:
+            started, count = now, 0
+        if count >= self.limit:
+            return False
+        self.buckets[bucket] = started, count + 1
+        return True
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -23,13 +35,12 @@ class HTTPGuard:
             return await PlainTextResponse("Invalid host or origin", 403)(scope, receive, send)
         path = scope["path"]
         bucket = "mcp" if path == "/mcp" else "portal" if path.startswith("/portal") else "oauth"
-        now = time.monotonic()
-        started, count = self.buckets.get(bucket, (now, 0))
-        if now - started >= 60:
-            started, count = now, 0
-        if count >= self.limit:
+        if bucket == "mcp" and not any(k == b"authorization" for k, _ in headers):
+            bucket = "mcp-anonymous"
+        # Strangers can use up the shared limit, so a signed-in owner has a separate one.
+        if not self.allow(bucket) and not (
+                bucket == "portal" and self.is_owner(Request(scope)) and self.allow("owner")):
             return await PlainTextResponse("Rate limit", 429, headers={"Retry-After": "60"})(scope, receive, send)
-        self.buckets[bucket] = started, count + 1
         if scope["method"] in ("POST", "PUT", "PATCH"):
             maximum = 2 * 1024**2 if path == "/mcp" else 65536
             body = bytearray()

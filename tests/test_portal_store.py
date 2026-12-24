@@ -93,3 +93,16 @@ def test_owner_sessions_are_expiring_and_revoke_all(tmp_path):
     assert portal.revoke_sessions("owner") == 1
     assert portal.get(token, "owner") is None
     assert portal.active_sessions("owner") == []
+
+
+def test_listing_tools_writes_once_and_still_sees_a_block(tmp_path, monkeypatch):
+    db = Store(tmp_path / "state.sqlite3")
+    db.initialize()
+    portal = PortalStore(db)
+    writes = []
+    transaction = db.transaction
+    monkeypatch.setattr(db, "transaction", lambda: writes.append(1) or transaction())
+    assert all(portal.allow_client("c", "yt_health", frozenset({"research:read"})) for _ in range(70))
+    assert len(writes) == 1
+    portal.block("c")
+    assert not portal.allow_client("c", "yt_health", frozenset({"research:read"}))
