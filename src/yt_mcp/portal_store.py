@@ -261,6 +261,15 @@ class PortalStore:
                 return dict(row)
         return None
 
+    def is_session(self, token, subject):
+        """Read-only check, cheap enough to run while under load."""
+        if not token:
+            return False
+        with self.store.connection() as conn:
+            return conn.execute(
+                "SELECT 1 FROM portal_sessions WHERE token_hash=? AND subject=? AND expires_at>?",
+                (hashed(token), subject, time.time())).fetchone() is not None
+
     def active_sessions(self, subject):
         with self.store.connection() as conn:
             rows = conn.execute(

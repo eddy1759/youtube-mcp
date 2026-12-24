@@ -1047,12 +1047,16 @@ def main(argv: Sequence[str] | None = None) -> None:
     import uvicorn
 
     from yt_mcp.http_guard import HTTPGuard
+    from yt_mcp.portal import SESSION
+    from yt_mcp.portal_store import PortalStore
     from yt_mcp.remote import remote_config
 
-    origin = remote_config()[0]
+    origin, subject, *_ = remote_config()
+    portal = PortalStore(Store(Settings.from_env().database_path))
     app = HTTPGuard(mcp.http_app(path="/mcp", transport="http", stateless_http=True,
                                  allowed_hosts=[origin.removeprefix("https://")],
-                                 allowed_origins=[origin]), origin)
+                                 allowed_origins=[origin]), origin,
+                    is_owner=lambda request: portal.is_session(request.cookies.get(SESSION), subject))
     uvicorn.run(app, host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False)
 
 
