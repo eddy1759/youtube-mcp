@@ -9,6 +9,7 @@ from yt_mcp.auth import access_token
 from yt_mcp.channels import Channels
 from yt_mcp.competitive import public_count
 from yt_mcp.growth import PolicyRevoked, require_policy
+from yt_mcp.publishing import deferring
 from yt_mcp.quota import QuotaManager
 from yt_mcp.youtube import YouTubeData
 
@@ -152,7 +153,7 @@ def tracking_handler(store):
                                (owner["id"], p["target_id"])).fetchone()
         if not row or row["created_at"] != p["created_at"]:
             return {"status": "watch_removed"}
-        with httpx.Client() as client:
+        with deferring(), httpx.Client() as client:
             return collect(store, owner, YouTubeData(QuotaManager(store, owner["project_id"]), client),
                            access_token(store, owner), p["target_id"], claim, lost)
     return execute

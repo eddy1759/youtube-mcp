@@ -22,12 +22,12 @@ from yt_mcp.media_writes import (
 from yt_mcp.metadata import preview_metadata
 from yt_mcp.mutations import channel_binding, ensure_live, write
 from yt_mcp.publish_steps import Steps
-from yt_mcp.publishing import DeferredJob, upload_handler
-from yt_mcp.quota import QuotaExceeded, QuotaManager, quota_window
+from yt_mcp.publishing import DeferredJob, deferring, upload_handler
+from yt_mcp.quota import QuotaManager
 from yt_mcp.shorts import VIDEO_SUFFIXES, probe
 from yt_mcp.upload import ReconciliationRequired
 from yt_mcp.video_writes import visibility_change
-from yt_mcp.youtube import YouTubeAPIError, YouTubeData
+from yt_mcp.youtube import YouTubeData
 
 
 def binding(assets, asset_id, maximum, kind):
@@ -207,32 +207,24 @@ def workflow_handler(store, assets):
         manages = (p["thumbnail"] or p["captions"] or p["playlists"] or p["publish_at"]
                    or p["final_privacy"] != "private")
         token = access_token(store, channel, MANAGE_SCOPE if manages else SCOPE)
-        with httpx.Client() as client:
+        with deferring(), httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
-            try:
-                if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
-                    raise ReconciliationRequired("CHANNEL_CHANGED")
-                if not prior:
-                    access_token(store, channel, UPLOAD_SCOPE)
-                    if p["publish_at"] and datetime.fromisoformat(p["publish_at"]) <= datetime.now(UTC):
-                        raise ReconciliationRequired("SCHEDULE_EXPIRED")
-                    for playlist in p["playlists"]:
-                        owned_playlist(api, token, channel, playlist)
-                    for item, maximum in [(p["thumbnail"], MAX_THUMB), *[
-                        (caption, MAX_CAPTION) for caption in p["captions"]
-                    ]]:
-                        if item and checked_asset(assets, item["asset_id"], maximum)[0]["sha256"] != item["sha256"]:
-                            raise ReconciliationRequired("ASSET_CHANGED")
-                if prior and time.time() - prior["updated_at"] > 86400:
-                    raise ReconciliationRequired("POST_UPLOAD_REVIEW_DEADLINE_EXCEEDED")
-                video_id = prior["video_id"] if prior else upload(claim, lost)["video_id"]
-                return execute_plan(api, token, channel, p, video_id, Steps(store, claim, lost),
-                                    lost, assets)
-            except QuotaExceeded as exc:
-                raise DeferredJob("QUOTA_EXCEEDED", exc.reset_at.timestamp()) from None
-            except YouTubeAPIError as exc:
-                if str(exc) == "QUOTA_EXCEEDED":
-                    _, reset = quota_window(datetime.now(UTC))
-                    raise DeferredJob("QUOTA_EXCEEDED", reset.timestamp()) from None
-                raise
+            if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
+                raise ReconciliationRequired("CHANNEL_CHANGED")
+            if not prior:
+                access_token(store, channel, UPLOAD_SCOPE)
+                if p["publish_at"] and datetime.fromisoformat(p["publish_at"]) <= datetime.now(UTC):
+                    raise ReconciliationRequired("SCHEDULE_EXPIRED")
+                for playlist in p["playlists"]:
+                    owned_playlist(api, token, channel, playlist)
+                for item, maximum in [(p["thumbnail"], MAX_THUMB), *[
+                    (caption, MAX_CAPTION) for caption in p["captions"]
+                ]]:
+                    if item and checked_asset(assets, item["asset_id"], maximum)[0]["sha256"] != item["sha256"]:
+                        raise ReconciliationRequired("ASSET_CHANGED")
+            if prior and time.time() - prior["updated_at"] > 86400:
+                raise ReconciliationRequired("POST_UPLOAD_REVIEW_DEADLINE_EXCEEDED")
+            video_id = prior["video_id"] if prior else upload(claim, lost)["video_id"]
+            return execute_plan(api, token, channel, p, video_id, Steps(store, claim, lost),
+                                lost, assets)
     return execute

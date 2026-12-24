@@ -3,6 +3,7 @@ import json
 import logging
 import mimetypes
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import httpx
@@ -31,6 +32,20 @@ class DeferredJob(RuntimeError):
         super().__init__(code)
         self.code = code
         self.wake_at = wake_at
+
+
+@contextmanager
+def deferring():
+    """Wait for the daily reset instead of failing a job when the quota runs out."""
+    try:
+        yield
+    except QuotaExceeded as exc:
+        raise DeferredJob("QUOTA_EXCEEDED", exc.reset_at.timestamp()) from None
+    except YouTubeAPIError as exc:
+        if str(exc) != "QUOTA_EXCEEDED":
+            raise
+        _, reset = quota_window(datetime.now(UTC))
+        raise DeferredJob("QUOTA_EXCEEDED", reset.timestamp()) from None
 
 
 def upload_handler(store: Store, assets: Assets):

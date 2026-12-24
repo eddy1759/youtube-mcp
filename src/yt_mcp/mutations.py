@@ -7,7 +7,7 @@ import httpx
 from yt_mcp.auth import MANAGE_SCOPE, SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Claim, Store
-from yt_mcp.publishing import DeferredJob
+from yt_mcp.publishing import DeferredJob, deferring
 from yt_mcp.quota import COSTS, QuotaExceeded, QuotaManager, quota_window
 from yt_mcp.upload import ReconciliationRequired
 from yt_mcp.youtube import BASE, YouTubeAPIError, YouTubeData
@@ -89,21 +89,13 @@ def approved_handler(store: Store, operation, *, scope: str = MANAGE_SCOPE):
         if channel["id"] != p["channel_id"] or channel["youtube_id"] != p["youtube_id"]:
             raise ValueError("CHANNEL_CHANGED")
         token = access_token(store, channel, scope)
-        with httpx.Client() as client:
+        with deferring(), httpx.Client() as client:
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
-            try:
-                if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
-                    raise ValueError("CHANNEL_CHANGED")
-                if lost.is_set():
-                    raise ValueError("LEASE_LOST")
-                return operation(api, token, channel, p, lost)
-            except QuotaExceeded as exc:
-                raise DeferredJob("QUOTA_EXCEEDED", exc.reset_at.timestamp()) from None
-            except YouTubeAPIError as exc:
-                if str(exc) == "QUOTA_EXCEEDED":
-                    _, reset = quota_window(datetime.now(UTC))
-                    raise DeferredJob("QUOTA_EXCEEDED", reset.timestamp()) from None
-                raise
+            if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
+                raise ValueError("CHANNEL_CHANGED")
+            if lost.is_set():
+                raise ValueError("LEASE_LOST")
+            return operation(api, token, channel, p, lost)
     return execute
 
 
