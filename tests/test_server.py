@@ -2,6 +2,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from yt_mcp.channels import Channels
 from yt_mcp.config import Settings
 from yt_mcp.db.store import Store
 from yt_mcp.server import create_server, main
@@ -61,3 +62,16 @@ def test_remote_mode_fails_closed():
     with pytest.raises(SystemExit) as exc:
         main(["--transport", "streamable-http"])
     assert exc.value.code == 2
+
+
+async def test_prepared_change_is_bound_to_the_selected_channel(tmp_path, monkeypatch):
+    settings = Settings(tmp_path)
+    server = create_server(settings)
+    channels = Channels(Store(settings.database_path))
+    for name in ("one", "two"):
+        channels.add(alias=name, youtube_id="UC" + name, title=name, uploads_playlist_id="UU", project_id="p")
+    monkeypatch.setattr("yt_mcp.server.access_token", lambda *args: "token")
+    async with Client(server) as client:
+        result = await client.call_tool("yt_prepare_playlist", {
+            "action": "create", "title": "T", "channel": "two", "idempotency_key": "k"})
+    assert result.structured_content["payload"]["youtube_id"] == "UCtwo"

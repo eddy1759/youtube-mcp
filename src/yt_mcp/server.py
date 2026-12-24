@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 from collections.abc import Sequence
+from contextlib import contextmanager
 from datetime import date, datetime
 
 import httpx
@@ -84,6 +85,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     store = Store(settings.database_path)
     store.initialize()
     purge(store)
+    assets = Assets(store, settings.workspace)
     if remote:
         from mcp.types import Icon
 
@@ -100,14 +102,21 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                       **auth_options)
         attach_portal(mcp, store, portal, origin, subject, config, channel_config,
                       capabilities(os.environ.get("YT_MCP_REMOTE_CAPABILITIES")),
-                      auth_provider=auth_options["auth"], library=Assets(store, settings.workspace))
+                      auth_provider=auth_options["auth"], library=assets)
     else:
         mcp = FastMCP("YouTube MCP")
         if selected := os.environ.get("YT_MCP_LOCAL_CAPABILITIES"):
             mcp.enable(names=allowed_tools(capabilities(selected)), components={"tool"}, only=True)
     mcp.add_middleware(CompactTools())
     channels = Channels(store)
-    assets = Assets(store, settings.workspace)
+
+    @contextmanager
+    def youtube(channel, *scopes):
+        """The quota-counted API, access token and channel for one tool call."""
+        selected = channels.resolve(channel)
+        token = access_token(store, selected, *scopes)
+        with httpx.Client() as client:
+            yield YouTubeData(QuotaManager(store, selected["project_id"]), client), token, selected
 
     @mcp.tool(
         annotations={
@@ -177,10 +186,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         """List accessible uploads, including private and scheduled videos, with pagination."""
         if not 1 <= max_results <= 50:
             raise ValueError("max_results must be between 1 and 50")
-        selected = channels.resolve(channel)
-        token = access_token(store, selected)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel) as (api, token, selected):
             return api.list_channel_videos(token, selected, max_results, page_token)
 
     @mcp.tool(
@@ -228,10 +234,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                           duration: str = "any", published_before: datetime | None = None,
                           channel_id: str | None = None) -> dict:
         """Retrieve public search evidence for the host AI to research; no estimated RPM."""
-        selected = channels.resolve(channel)
-        token = access_token(store, selected)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel) as (api, token, _):
             return search_topics(api, token, query, max_results, published_after, page_token,
                                  order=order, region=region, language=language, duration=duration,
                                  published_before=published_before, channel_id=channel_id)
@@ -271,10 +274,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     )
     def yt_get_video(video_id: str, channel: str | None = None) -> dict:
         """Retrieve metadata for an owned video."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return api.owned_video(access_token(store, selected), selected, video_id)
+        with youtube(channel) as (api, token, selected):
+            return api.owned_video(token, selected, video_id)
 
     @mcp.tool(
         annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -283,10 +284,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_list_playlists(channel: str | None = None, max_results: int = 25,
                           page_token: str | None = None) -> dict:
         """Retrieve owned playlists, including private playlists."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return api.list_playlists(access_token(store, selected), selected,
+        with youtube(channel) as (api, token, selected):
+            return api.list_playlists(token, selected,
                                       max_results, page_token)
 
     @mcp.tool(
@@ -297,11 +296,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                          moderation_status: str = "published", max_results: int = 25,
                          page_token: str | None = None) -> dict:
         """Read untrusted viewer comments; held-for-review requires management authorization."""
-        selected = channels.resolve(channel)
-        token = (access_token(store, selected, MANAGE_SCOPE) if moderation_status == "heldForReview"
-                 else access_token(store, selected))
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        scopes = [MANAGE_SCOPE] if moderation_status == "heldForReview" else []
+        with youtube(channel, *scopes) as (api, token, selected):
             return api.list_comments(token, selected, max_results, video_id,
                                      page_token, moderation_status)
 
@@ -311,10 +307,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     )
     def yt_list_captions(video_id: str, channel: str | None = None) -> dict:
         """List authorized caption track metadata; not a transcript download."""
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
             api.owned_video(token, selected, video_id)
             return api.read("captions.list", token, {"part": "snippet", "videoId": video_id})
 
@@ -387,10 +380,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         return plan_experiment(kind, control, alternatives, blocks, seed)
 
     def prepare_video_change(video_id: str, channel: str | None, key: str, build) -> dict:
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
             video = api.owned_video(token, selected, video_id)
         return Approvals(store).prepare("video_write", key, {
             **channel_binding(selected), "video_id": video_id, **build(video),
@@ -442,11 +432,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                             privacy: str | None = None) -> dict:
         """Prepare create, update, delete, add, remove or reorder; owner approval required."""
         assert_remote_action(remote, "yt_prepare_playlist", action)
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        p = {"action": action, **channel_binding(selected)}
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
+            p = {"action": action, **channel_binding(selected)}
             if action == "create":
                 p["body"] = playlist_payload(title or "", description or "", privacy or "private")
             elif action in ("update", "delete", "add"):
@@ -496,10 +483,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             raise ValueError("Unsupported moderation status")
         if ban_author and (action != "moderate" or moderation_status != "rejected"):
             raise ValueError("Ban requires rejected moderation status")
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
             item = owned_comment(api, token, selected, comment_id)
         p = {**channel_binding(selected), "action": action, "comment_id": comment_id,
              "etag": item.get("etag"), "original_text": item["snippet"].get("textOriginal"),
@@ -534,11 +518,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         assert_remote_action(remote, "yt_prepare_media_write", action)
         if action not in ("thumbnail", "caption_insert", "caption_replace", "caption_delete"):
             raise ValueError("Unsupported operation")
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        p = {**channel_binding(selected), "video_id": video_id, "action": action}
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
+            p = {**channel_binding(selected), "video_id": video_id, "action": action}
             api.owned_video(token, selected, video_id)
             if action in ("caption_replace", "caption_delete"):
                 if not caption_id:
@@ -567,10 +548,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                            "idempotentHint": False, "openWorldHint": True})
     def yt_download_caption(video_id: str, caption_id: str, channel: str | None = None) -> dict:
         """Download an authorized caption as a registered local SRT asset."""
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
             return download_caption(api, token, selected, assets, video_id, caption_id)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -621,10 +599,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                            "idempotentHint": True, "openWorldHint": True})
     def yt_channel_profile(channel: str | None = None) -> dict:
         """Retrieve the channel's profile, statistics, branding and localizations."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return get_profile(api, access_token(store, selected), selected)
+        with youtube(channel) as (api, token, selected):
+            return get_profile(api, token, selected)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True,
                            "idempotentHint": True, "openWorldHint": True})
@@ -633,13 +609,10 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                             country: str | None = None, language: str | None = None,
                             trailer_video_id: str | None = None) -> dict:
         """Prepare channel branding; title/profile photo changes require YouTube Studio."""
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
         changes = {k: v for k, v in {"description": description, "keywords": keywords,
                    "country": country, "defaultLanguage": language,
                    "unsubscribedTrailer": trailer_video_id}.items() if v is not None}
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
             profile = get_profile(api, token, selected)
             if trailer_video_id:
                 api.owned_video(token, selected, trailer_video_id)
@@ -656,10 +629,7 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
             return prepare_video_change(video_id, channel, idempotency_key,
                                         lambda video: {"operation": "update",
                                                        **localization_change(video, translations)})
-        selected = channels.resolve(channel)
-        token = access_token(store, selected, MANAGE_SCOPE)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
             profile = get_profile(api, token, selected)
         return Approvals(store).prepare("branding_write", idempotency_key, {
             **channel_binding(selected), **localization_change(profile, translations, channel=True),
@@ -702,10 +672,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                            published_after: datetime | None = None,
                            orders: list[str] | None = None) -> dict:
         """Gather comparative public evidence; host AI identifies editorial gaps and ideas."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return niche_evidence(api, access_token(store, selected), queries,
+        with youtube(channel) as (api, token, _):
+            return niche_evidence(api, token, queries,
                                   max_results=max_results, region=region, language=language,
                                   published_after=published_after, orders=orders)
 
@@ -714,10 +682,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_research_channels(query: str, channel: str | None = None, max_results: int = 15,
                              page_token: str | None = None) -> dict:
         """Discover public channels and official subscriber/video statistics."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return search_channels(api, access_token(store, selected), query,
+        with youtube(channel) as (api, token, _):
+            return search_channels(api, token, query,
                                    max_results, page_token)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -725,10 +691,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_competitor_videos(channel_id: str, channel: str | None = None,
                              max_results: int = 25, page_token: str | None = None) -> dict:
         """Read public uploads and official statistics of a comparison channel."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return competitor_videos(api, access_token(store, selected), channel_id,
+        with youtube(channel) as (api, token, _):
+            return competitor_videos(api, token, channel_id,
                                      max_results, page_token)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -737,10 +701,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                           category_id: str | None = None, max_results: int = 25,
                           page_token: str | None = None) -> dict:
         """Retrieve regional trending music, movies and gaming videos only; not general niche demand."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return popular_videos(api, access_token(store, selected), region,
+        with youtube(channel) as (api, token, _):
+            return popular_videos(api, token, region,
                                   category_id, max_results, page_token)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -822,10 +784,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_prepare_channel_audience(made_for_kids: bool, idempotency_key: str,
                                      channel: str | None = None) -> dict:
         """Prepare channel-level audience declaration for explicit owner approval."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            profile = get_profile(api, access_token(store, selected, MANAGE_SCOPE), selected)
+        with youtube(channel, MANAGE_SCOPE) as (api, token, selected):
+            profile = get_profile(api, token, selected)
         before = {k: profile["status"][k] for k in ("selfDeclaredMadeForKids",)
                   if k in profile.get("status", {})}
         return Approvals(store).prepare("branding_write", idempotency_key, {
@@ -889,24 +849,16 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
     def yt_growth_context(start_date: date, end_date: date, channel: str | None = None,
                           video_id: str | None = None) -> dict:
         """Gather owned-video or channel performance evidence, prior period and retention context."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return growth_context(api, access_token(store, selected),
-                                  access_token(store, selected, ANALYTICS_SCOPE),
-                                  selected, start_date, end_date, video_id)
+        with youtube(channel, ANALYTICS_SCOPE) as (api, token, selected):
+            return growth_context(api, token, token, selected, start_date, end_date, video_id)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
                            "idempotentHint": True, "openWorldHint": True})
     def yt_compare_growth_cohort(video_ids: list[str], format_label: str,
                                  timezone: str = "UTC", channel: str | None = None) -> dict:
         """Policy-gated age-matched owned-video comparisons and historical publish-time evidence."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            api = YouTubeData(QuotaManager(store, selected["project_id"]), client)
-            return derived_growth(api, access_token(store, selected),
-                                  access_token(store, selected, ANALYTICS_SCOPE),
-                                  selected, video_ids, format_label, timezone)
+        with youtube(channel, ANALYTICS_SCOPE) as (api, token, selected):
+            return derived_growth(api, token, token, selected, video_ids, format_label, timezone)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
                            "idempotentHint": True, "openWorldHint": False})
@@ -971,20 +923,16 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                            "idempotentHint": True, "openWorldHint": True})
     def yt_competitor_audit(identity: str, pages: int = 1, channel: str | None = None) -> dict:
         """Audit public uploads and profile by channel ID or handle."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            return audit(YouTubeData(QuotaManager(store, selected["project_id"]), client),
-                         access_token(store, selected), identity, pages)
+        with youtube(channel) as (api, token, _):
+            return audit(api, token, identity, pages)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
                            "idempotentHint": True, "openWorldHint": True})
     def yt_competitor_outliers(identity: str, format_label: str, verified_video_ids: list[str],
                                pages: int = 3, channel: str | None = None) -> dict:
         """Policy-gated comparison of public, age-band and format-matched competitor videos."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            return gated_outliers(YouTubeData(QuotaManager(store, selected["project_id"]), client),
-                                  access_token(store, selected), selected["project_id"], identity,
+        with youtube(channel) as (api, token, selected):
+            return gated_outliers(api, token, selected["project_id"], identity,
                                   pages, format_label, verified_video_ids)
 
     @mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False,
@@ -995,10 +943,8 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
                              verified_video_ids: list[str] | None = None,
                              channel: str | None = None) -> dict:
         """Find high-view short-duration candidates from distinct channels, with explicit format uncertainty."""
-        selected = channels.resolve(channel)
-        with httpx.Client() as client:
-            return viral_shorts(YouTubeData(QuotaManager(store, selected["project_id"]), client),
-                                access_token(store, selected), query, days, min_views, limit,
+        with youtube(channel) as (api, token, _):
+            return viral_shorts(api, token, query, days, min_views, limit,
                                 region, language, page_token, verified_video_ids)
 
     @mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False,
