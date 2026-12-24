@@ -6,6 +6,8 @@ from google.auth.transport.requests import Request
 from google.oauth2 import id_token
 from google_auth_oauthlib.flow import InstalledAppFlow
 
+from yt_mcp.auth import browser_sign_in
+
 
 def identify_owner(path):
     config = json.loads(path.read_text(encoding="utf-8"))
@@ -16,8 +18,7 @@ def identify_owner(path):
         config, scopes=["openid", "https://www.googleapis.com/auth/userinfo.email"],
         autogenerate_code_verifier=True,
     )
-    credentials = flow.run_local_server(host="127.0.0.1", port=0, nonce=nonce,
-                                        prompt="select_account", access_type="online")
+    credentials = browser_sign_in(flow, nonce=nonce, prompt="select_account", access_type="online")
     claims = id_token.verify_oauth2_token(credentials.id_token, Request(),
                                          config["installed"]["client_id"])
     if claims.get("nonce") != nonce or claims.get("email_verified") is not True:

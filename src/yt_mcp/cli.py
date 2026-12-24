@@ -27,12 +27,18 @@ def passphrase_hash(value, salt):
     return hashlib.scrypt(value.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
-def check_passphrase(parser, store):
+def saved_passphrase(store):
     with store.connection() as conn:
-        row = conn.execute("SELECT salt,hash FROM owner_passphrase").fetchone()
-    if row and not hmac.compare_digest(
-        passphrase_hash(getpass("Owner passphrase: "), row["salt"]), row["hash"]
-    ):
+        return conn.execute("SELECT salt,hash FROM owner_passphrase").fetchone()
+
+
+def passphrase_matches(store, value):
+    row = saved_passphrase(store)
+    return row is not None and hmac.compare_digest(passphrase_hash(value, row["salt"]), row["hash"])
+
+
+def check_passphrase(parser, store):
+    if saved_passphrase(store) and not passphrase_matches(store, getpass("Owner passphrase: ")):
         parser.exit(1, "Wrong passphrase\n")
 
 
@@ -101,12 +107,21 @@ def main() -> None:
     remote = groups.add_parser("remote")
     remote.add_argument("action", choices=("identify-owner",))
     remote.add_argument("--client-secrets", type=Path, required=True)
+    ui = groups.add_parser("ui", help="open the owner screens on this computer")
+    ui.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
     registry = Channels(store)
+    if args.group == "ui":
+        from yt_mcp.local_ui import serve
+
+        if not saved_passphrase(store):
+            parser.exit(1, "Choose an owner passphrase first: uv run yt-mcp approvals set-passphrase\n")
+        serve(store, settings.workspace, args.port, lambda value: passphrase_matches(store, value))
+        return
     if args.group == "remote":
         result = identify_owner(args.client_secrets)
     elif args.group == "keywords":
