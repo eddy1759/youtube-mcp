@@ -1,6 +1,7 @@
 """Stage owner-selected local files; MCP tools never accept arbitrary input paths."""
 import hashlib
 import os
+import re
 import shutil
 import stat
 import time
@@ -14,10 +15,11 @@ ALLOWED = {".mp4", ".mov", ".mkv", ".webm", ".wav", ".mp3", ".m4a",
 MAX_BYTES = 256 * 1024**3
 BLOCK = 1024 * 1024
 # A workflow that has not completed or been cancelled can still be retried, so it keeps its files.
-IN_USE = """SELECT 1 FROM jobs WHERE payload_json LIKE :ref AND (status IN ('pending','running')
+ACTIVE_WORK = """SELECT payload_json FROM jobs WHERE status IN ('pending','running')
     OR (kind='publish_workflow' AND status<>'completed' AND id NOT IN
-        (SELECT job_id FROM publish_controls WHERE state='cancelled')))
-UNION ALL SELECT 1 FROM approvals WHERE payload_json LIKE :ref AND status='pending' AND expires_at>:now"""
+        (SELECT job_id FROM publish_controls WHERE state='cancelled'))
+UNION ALL SELECT payload_json FROM approvals WHERE status='pending' AND expires_at>?"""
+ASSET_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 def digest(path: Path) -> tuple[int, str]:
@@ -88,13 +90,15 @@ class Assets:
                 (limit, offset),
             )]
 
-    def in_use(self, asset_id: str) -> bool:
+    def in_use(self) -> set:
+        """Every ID mentioned by active work, read once for a whole list."""
         with self.store.connection() as conn:
-            return self._in_use(conn, asset_id)
+            return self._in_use(conn)
 
     @staticmethod
-    def _in_use(conn, asset_id: str) -> bool:
-        return conn.execute(IN_USE, {"ref": f'%"{asset_id}"%', "now": time.time()}).fetchone() is not None
+    def _in_use(conn) -> set:
+        return {found.lower() for row in conn.execute(ACTIVE_WORK, (time.time(),))
+                for found in ASSET_ID.findall(row["payload_json"])}
 
     def path(self, asset_id: str, *, verify: bool = True) -> Path:
         row = self.get(asset_id)
@@ -112,7 +116,7 @@ class Assets:
         """Explicit owner operation. Refuse while queued or approvable work needs the file."""
         row = self.get(asset_id)
         with self.store.transaction() as conn:
-            if self._in_use(conn, row["id"]):
+            if row["id"] in self._in_use(conn):
                 raise ValueError("ASSET_IN_USE")
             conn.execute("DELETE FROM assets WHERE id=?", (row["id"],))
         (self.root / Path(row["filename"]).name).unlink(missing_ok=True)
@@ -125,8 +129,8 @@ class Assets:
         cutoff = time.time() - days * 86400
         with self.store.connection() as conn:
             rows = [dict(row) for row in conn.execute("SELECT * FROM assets")]
-            old = [row for row in rows if row["created_at"] < cutoff
-                   and not self._in_use(conn, row["id"])]
+            used = self._in_use(conn)
+        old = [row for row in rows if row["created_at"] < cutoff and row["id"] not in used]
         known = {row["filename"] for row in rows}
         return old, [path for path in self.root.iterdir()
                      if path.name not in known and path.stat().st_mtime < cutoff]

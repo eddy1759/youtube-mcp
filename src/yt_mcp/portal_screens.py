@@ -141,9 +141,9 @@ def cleanup_plan(library, days):
 
 def media(library, days, number, csrf):
     rows = library.list(PAGE + 1, (number - 1) * PAGE)
-    listing = ""
+    listing, used = "", library.in_use()
     for row in rows[:PAGE]:
-        control = ('<span class="pill">In use</span>' if library.in_use(row["id"]) else
+        control = ('<span class="pill">In use</span>' if row["id"] in used else
                    "<details><summary>Remove</summary>"
                    + form("/portal/media/remove", csrf, row["id"], "Delete this file", "REMOVE") + "</details>")
         listing += (f'<div class="row"><div><code>{escape(row["filename"])}</code>'

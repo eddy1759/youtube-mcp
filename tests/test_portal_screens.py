@@ -155,3 +155,16 @@ def test_dashboard_reads_credentials_off_the_event_loop(workspace, monkeypatch):
 
     monkeypatch.setattr(portal, "channel_status", status)
     assert "Credential status: connected" in workspace.client.get("/portal").text
+
+
+def test_media_page_does_not_query_once_per_file(workspace, monkeypatch):
+    connection, opened = workspace.store.connection, []
+    monkeypatch.setattr(workspace.store, "connection", lambda: opened.append(1) or connection())
+    counts = []
+    for _ in range(2):
+        workspace.old_asset()
+        workspace.old_asset()
+        opened.clear()
+        assert workspace.client.get("/portal/media").status_code == 200
+        counts.append(len(opened))
+    assert counts[0] == counts[1]
