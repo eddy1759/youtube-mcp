@@ -307,8 +307,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         csrf = current["csrf"]
 
         channel_rows = []
-        for channel in Channels(store).list():
-            status = channel_status(store, channel)
+        # The credential vault and its lock can block for seconds, so keep them off the event loop.
+        connected = await run_in_threadpool(
+            lambda: [(channel, channel_status(store, channel)) for channel in Channels(store).list()])
+        for channel, status in connected:
             scope_text = ", ".join(scope.rsplit("/", 1)[-1] for scope in status["scopes"]) or "No scopes detected"
             default = '<span class="pill">Default channel</span>' if channel["is_default"] else form(
                 "/portal/channel-default", csrf, channel["alias"], "Make default", "DEFAULT"

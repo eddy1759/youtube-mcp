@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import time
@@ -141,3 +142,16 @@ def test_unchecked_permission_is_not_requested_again(workspace, monkeypatch):
     query = parse_qs(urlsplit(response.headers["location"]).query)
     assert UPLOAD_SCOPE in query["scope"][0] and MANAGE_SCOPE not in query["scope"][0]
     assert "include_granted_scopes" not in query
+
+
+def test_dashboard_reads_credentials_off_the_event_loop(workspace, monkeypatch):
+    Channels(workspace.store).add(alias="main", youtube_id="UC1", title="Main",
+                                  uploads_playlist_id="UU1", project_id="p")
+
+    def status(*args):
+        with pytest.raises(RuntimeError, match="no running event loop"):
+            asyncio.get_running_loop()
+        return {"status": "connected", "scopes": []}
+
+    monkeypatch.setattr(portal, "channel_status", status)
+    assert "Credential status: connected" in workspace.client.get("/portal").text
