@@ -49,7 +49,7 @@ from yt_mcp.production import prepare_production
 from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.publish_workflow import prepare_plan
 from yt_mcp.quota import QuotaManager
-from yt_mcp.remote_permissions import allowed_tools, capabilities
+from yt_mcp.remote_permissions import allowed_tools, assert_remote_action, capabilities
 from yt_mcp.reporting import list_reporting, report_rows
 from yt_mcp.reporting import request as reporting_request
 from yt_mcp.research import (
@@ -90,7 +90,6 @@ def create_server(settings: Settings | None = None, *, remote: bool = False) -> 
         from yt_mcp.portal import attach_portal
         from yt_mcp.portal_store import PortalStore
         from yt_mcp.remote import remote_channel_config, remote_config, remote_options
-        from yt_mcp.remote_permissions import assert_remote_action
 
         origin, subject, config, _ = remote_config()
         channel_config = remote_channel_config()

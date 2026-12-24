@@ -45,6 +45,18 @@ async def test_local_capabilities_limit_tools_without_losing_results(tmp_path, m
         create_server(Settings(tmp_path))
 
 
+@pytest.mark.parametrize("tool,arguments", [
+    ("yt_prepare_playlist", {"action": "create"}),
+    ("yt_prepare_comment", {"action": "delete_own", "comment_id": "c"}),
+    ("yt_prepare_media_write", {"action": "thumbnail", "video_id": "v"}),
+    ("yt_prepare_branding_asset", {"action": "watermark_unset"}),
+])
+async def test_action_checked_tools_work_locally(tmp_path, tool, arguments):
+    async with Client(create_server(Settings(tmp_path))) as client:
+        with pytest.raises(ToolError, match="CHANNEL_NOT_CONNECTED"):
+            await client.call_tool(tool, {"idempotency_key": "k", **arguments})
+
+
 def test_remote_mode_fails_closed():
     with pytest.raises(SystemExit) as exc:
         main(["--transport", "streamable-http"])
