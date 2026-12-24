@@ -23,6 +23,14 @@ class YouTubeAPIError(RuntimeError):
     pass
 
 
+def quota_exceeded(response: httpx.Response) -> bool:
+    try:
+        reasons = {item.get("reason") for item in response.json()["error"].get("errors", [])}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return response.status_code == 403 and "quotaExceeded" in reasons
+
+
 class YouTubeData:
     def __init__(self, quota: QuotaManager, client: httpx.Client):
         self.quota = quota
@@ -46,11 +54,7 @@ class YouTubeData:
             raise YouTubeAPIError("YOUTUBE_NETWORK_ERROR") from None
         if response.is_success:
             return response.json()
-        try:
-            reasons = {item.get("reason") for item in response.json()["error"].get("errors", [])}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            reasons = set()
-        if response.status_code == 403 and "quotaExceeded" in reasons:
+        if quota_exceeded(response):
             from yt_mcp.quota import COSTS
 
             self.quota.block(COSTS[endpoint][0], pt_date=day)

@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 from yt_mcp.community import identifier
 from yt_mcp.mutations import ensure_live, write, write_request
 from yt_mcp.upload import ReconciliationRequired
-from yt_mcp.youtube import BASE, YouTubeAPIError
+from yt_mcp.youtube import BASE, YouTubeAPIError, quota_exceeded
 
 UPLOAD = "https://www.googleapis.com/upload/youtube/v3"
 MAX_CAPTION = 20 * 1024**2
@@ -156,13 +156,17 @@ def execute_media_write(assets):
 
 def download_caption(api, token, channel, assets, video_id: str, caption_id: str) -> dict:
     track(api, token, channel, video_id, caption_id)
-    api.quota.reserve("captions.download")
+    day = api.quota.reserve("captions.download")
     url = f"{BASE}/captions/{quote(caption_id, safe='')}"
     try:
         with api.client.stream("GET", url, params={"tfmt": "srt"},
                                headers={"Authorization": f"Bearer {token}"},
                                timeout=30, follow_redirects=False) as response:
             if not response.is_success:
+                response.read()
+                if quota_exceeded(response):
+                    api.quota.block("general", pt_date=day)
+                    raise YouTubeAPIError("QUOTA_EXCEEDED")
                 raise YouTubeAPIError(f"CAPTION_DOWNLOAD_HTTP_{response.status_code}")
             data = bytearray()
             for chunk in response.iter_bytes():
