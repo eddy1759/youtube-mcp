@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import httpx
 
-from yt_mcp.auth import MANAGE_SCOPE, SCOPE, access_token
+from yt_mcp.auth import MANAGE_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.db.store import Claim, Store
 from yt_mcp.publishing import DeferredJob, deferring
@@ -87,7 +87,7 @@ def approved_handler(store: Store, operation, *, scope: str = MANAGE_SCOPE):
         with deferring(), httpx.Client() as client:
             token = access_token(store, channel, scope)
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
-            if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
+            if api.discover_channel(token)["youtube_id"] != channel["youtube_id"]:
                 raise ValueError("CHANNEL_CHANGED")
             if lost.is_set():
                 raise ValueError("LEASE_LOST")

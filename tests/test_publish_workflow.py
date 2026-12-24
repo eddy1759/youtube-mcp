@@ -109,8 +109,8 @@ def test_upload_only_account_can_publish_privately(tmp_path, monkeypatch, privac
         "captions": [], "playlists": [], "publish_at": None, "final_privacy": privacy,
     })["approval_id"])
 
-    def upload_only(store, channel, scope=None):
-        if scope == MANAGE_SCOPE:
+    def upload_only(store, channel, *scopes):
+        if MANAGE_SCOPE in scopes:
             raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED")
         return "token"
 

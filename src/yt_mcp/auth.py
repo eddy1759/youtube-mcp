@@ -102,8 +102,8 @@ def credential_lock(store: Store, channel_id: str) -> FileLock:
     return FileLock(str(locks / f"{internal_id}.lock"), timeout=35)
 
 
-def access_token(store: Store, channel: dict, required_scope: str = SCOPE) -> str:
-    """Serialize refresh across desktop clients and the worker."""
+def access_token(store: Store, channel: dict, *required_scopes: str) -> str:
+    """Serialize refresh across desktop clients and the worker. Read access is always required."""
     internal_id = str(uuid.UUID(channel["id"]))
     backend = os_keyring()
     with credential_lock(store, internal_id):
@@ -112,7 +112,7 @@ def access_token(store: Store, channel: dict, required_scope: str = SCOPE) -> st
             raise RuntimeError("CHANNEL_REAUTHORIZATION_REQUIRED")
         try:
             credentials = Credentials.from_authorized_user_info(json.loads(raw))
-            if not credentials.has_scopes([required_scope]):
+            if not credentials.has_scopes([SCOPE, *required_scopes]):
                 raise ValueError("Required scope missing")
             if not credentials.valid:
                 credentials.refresh(Request())

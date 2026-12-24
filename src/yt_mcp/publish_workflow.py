@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 from filelock import FileLock, Timeout
 
-from yt_mcp.auth import MANAGE_SCOPE, SCOPE, UPLOAD_SCOPE, access_token
+from yt_mcp.auth import MANAGE_SCOPE, UPLOAD_SCOPE, access_token
 from yt_mcp.channels import Channels
 from yt_mcp.community import execute_playlist, identifier, owned_playlist
 from yt_mcp.media_writes import (
@@ -207,12 +207,12 @@ def workflow_handler(store, assets):
         manages = (p["thumbnail"] or p["captions"] or p["playlists"] or p["publish_at"]
                    or p["final_privacy"] != "private")
         with deferring(), httpx.Client() as client:
-            token = access_token(store, channel, MANAGE_SCOPE if manages else SCOPE)
+            token = access_token(store, channel, *([MANAGE_SCOPE] if manages else []),
+                                 *([] if prior else [UPLOAD_SCOPE]))
             api = YouTubeData(QuotaManager(store, channel["project_id"]), client)
-            if api.discover_channel(access_token(store, channel, SCOPE))["youtube_id"] != channel["youtube_id"]:
+            if api.discover_channel(token)["youtube_id"] != channel["youtube_id"]:
                 raise ReconciliationRequired("CHANNEL_CHANGED")
             if not prior:
-                access_token(store, channel, UPLOAD_SCOPE)
                 if p["publish_at"] and datetime.fromisoformat(p["publish_at"]) <= datetime.now(UTC):
                     raise ReconciliationRequired("SCHEDULE_EXPIRED")
                 for playlist in p["playlists"]:
