@@ -372,6 +372,8 @@ uv run yt-mcp approvals approve APPROVAL_ID
 
 Run `uv run yt-mcp approvals set-passphrase` once to require a passphrase for every confirmed CLI action. Without it, any program able to open a terminal as you can approve. Never give the passphrase to an AI client.
 
+Or use the screens on this computer: `uv run yt-mcp ui` opens Workspace, Jobs, Media and Keys at `http://127.0.0.1:8765`. It needs no tunnel or Google web client, asks for the owner passphrase to sign in, and asks again for each approval.
+
 Alternatively, use the authenticated browser portal. The worker performs a resumable private upload in 16 MiB chunks, checks processing, applies the approved optional post-upload operations and changes visibility last. It checkpoints confirmed progress and pauses uncertain outcomes for reconciliation rather than blindly duplicating writes.
 
 Monitor with `yt_publish_workflow_status` or the owner CLI:

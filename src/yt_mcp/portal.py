@@ -30,6 +30,7 @@ from yt_mcp.publish_controls import control_workflow
 from yt_mcp.remote_permissions import DEFAULT
 
 SESSION = "__Host-yt-mcp-session"
+LOCAL_SESSION = "yt-mcp-local-session"
 LOGIN = "__Host-yt-mcp-login"
 CHANNEL_LOGIN = "__Host-yt-mcp-channel-login"
 logger = logging.getLogger(__name__)
@@ -39,6 +40,8 @@ UNCERTAIN = ("YouTube may already have accepted the last change. Check the video
 REASONS = {
     "ASSET_IN_USE": "A queued job or pending approval still needs this file.",
     "CLEANUP_LIST_CHANGED": "The list of unused files changed. Review it again before deleting.",
+    "WRONG_PASSPHRASE": "Wrong passphrase. Nothing was changed.",
+    "TOO_MANY_ATTEMPTS": "Too many wrong passphrases. Wait a minute, then try again.",
     "INVALID_API_KEY": "That does not look like an API key. Nothing was saved.",
     "AMBIGUOUS_WRITE_REQUIRES_MANUAL_RECONCILIATION": UNCERTAIN,
     "AMBIGUOUS_UPLOAD_REQUIRES_MANUAL_RECONCILIATION": UNCERTAIN,
@@ -56,13 +59,13 @@ def html(title, body, status=200):
     })
 
 
-def cookie(response, key, value, age):
-    response.set_cookie(key, value, max_age=age, secure=True, httponly=True,
+def cookie(response, key, value, age, secure=True):
+    response.set_cookie(key, value, max_age=age, secure=secure, httponly=True,
                         samesite="lax", path="/")
 
 
-def clear_cookie(response, key):
-    response.delete_cookie(key, path="/", secure=True, httponly=True, samesite="lax")
+def clear_cookie(response, key, secure=True):
+    response.delete_cookie(key, path="/", secure=secure, httponly=True, samesite="lax")
 
 
 def verify_google(config, origin, code, login, owner):
@@ -85,11 +88,36 @@ def verify_google(config, origin, code, login, owner):
 
 
 def attach_portal(mcp, store, portal, origin, owner, config, channel_config, capabilities, auth_provider=None,
-                  library=None):
-    def session(request):
-        return portal.get(request.cookies.get(SESSION), owner)
+                  library=None, unlock=None):
+    """Remote mode signs in with Google. Local mode passes unlock, which checks the owner passphrase."""
+    local = unlock is not None
+    session_key = LOCAL_SESSION if local else SESSION
+    failures = []
 
-    def signin():
+    def remote_route(path, methods):
+        return (lambda handler: handler) if local else mcp.custom_route(path, methods=methods)
+
+    async def require_passphrase(value):
+        now = time.monotonic()
+        failures[:] = [moment for moment in failures if now - moment < 60]
+        if len(failures) >= 5:
+            raise ValueError("TOO_MANY_ATTEMPTS")
+        failures.append(now)
+        if not await run_in_threadpool(unlock, value):
+            raise ValueError("WRONG_PASSPHRASE")
+        failures.clear()
+
+    def session(request):
+        return portal.get(request.cookies.get(session_key), owner)
+
+    def signin(message="", status=200):
+        if local:
+            return html("Sign in", '<section class="panel narrow"><h1>Unlock your workspace.</h1>'
+                        + (f'<p role="alert">{message}</p>' if message else "")
+                        + '<form method="post" action="/portal/login"><label>Owner passphrase'
+                        '<input type="password" name="passphrase" required autocomplete="current-password"></label>'
+                        '<button type="submit">Unlock</button></form><p class="small">These pages only open on '
+                        'this computer. You stay signed in for 30 minutes.</p></section>', status)
         return html("Sign in", '<section class="panel narrow"><div class="eyebrow">Owner access</div>'
                     '<h1>Connect your workspace.</h1><p>Sign in with the designated Google owner account '
                     'to manage channels, connected AI clients and requested operations.</p>'
@@ -97,9 +125,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                     '<p class="small">Your Google password is never collected here. YouTube access tokens '
                     'stay in the local operating-system credential vault.</p></section>')
 
-    async def read_owner_form(request, current, allowed_fields, multi_fields=()):
-        if not current:
-            raise PermissionError("Owner session required")
+    async def read_form(request, allowed_fields, multi_fields=()):
         if request.headers.get("origin") != origin:
             raise PermissionError("Same-origin request required")
         if request.headers.get("content-type", "").split(";")[0] != "application/x-www-form-urlencoded":
@@ -112,11 +138,42 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
             raise ValueError("Unexpected form field")
         if any(len(values) != 1 for key, values in fields.items() if key not in multi_fields):
             raise ValueError("Duplicate form field")
+        return fields
+
+    async def read_owner_form(request, current, allowed_fields, multi_fields=()):
+        if not current:
+            raise PermissionError("Owner session required")
+        fields = await read_form(request, allowed_fields, multi_fields)
         if not hmac.compare_digest(fields.get("csrf", [""])[0], current["csrf"]):
             raise PermissionError("Invalid CSRF token")
         return fields
 
-    @mcp.custom_route("/", methods=["GET"])
+    if local:
+        @mcp.custom_route("/", methods=["GET"])
+        async def local_home(request):
+            return RedirectResponse("/portal", 303)
+
+        @mcp.custom_route("/portal/docs", methods=["GET"])
+        async def local_docs(request):
+            return html("Setup", '<section class="panel"><h1>Working on this computer</h1>'
+                        '<p>Keep the worker running so uploads, renders and approved changes happen:</p>'
+                        '<pre>uv run yt-mcp-worker</pre><p>Your AI client starts the MCP server by itself. '
+                        'When it prepares a change, review it under Workspace and approve it with your '
+                        'passphrase.</p></section>')
+
+        @mcp.custom_route("/portal/login", methods=["POST"])
+        async def local_login(request):
+            try:
+                fields = await read_form(request, {"passphrase"})
+                await require_passphrase(fields.get("passphrase", [""])[0])
+            except (ValueError, PermissionError) as exc:
+                return signin(REASONS.get(str(exc), "Could not sign in. Try again."), 403)
+            portal.logout(request.cookies.get(session_key, ""))
+            response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
+            cookie(response, session_key, portal.session(owner), 1800, secure=False)
+            return response
+
+    @remote_route("/", methods=["GET"])
     async def home(request):
         return html("Connect", '<section class="hero"><div class="eyebrow">Creator workspace · MCP</div>'
                     '<h1>Research. Create. Publish.</h1><p>Connect an AI client to your local-first '
@@ -136,7 +193,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
     async def logo(request):
         return Response(LOGO, media_type="image/svg+xml", headers={"X-Content-Type-Options": "nosniff"})
 
-    @mcp.custom_route("/portal/docs", methods=["GET"])
+    @remote_route("/portal/docs", methods=["GET"])
     async def docs(request):
         return html("Setup", '<section class="panel"><h1>Connect an AI client</h1>'
                     f'<p>Use <code>{escape(origin)}/mcp</code> as the remote server URL.</p>'
@@ -162,7 +219,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                     'YouTube policies and applicable content rights. Research estimates are not official '
                     'guarantees. This self-hosted development preview is not a public service.</p></section>')
 
-    @mcp.custom_route("/portal/login", methods=["GET"])
+    @remote_route("/portal/login", methods=["GET"])
     async def login(request):
         state, browser, verifier, nonce = portal.begin()
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
@@ -175,7 +232,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         cookie(response, LOGIN, browser, 300)
         return response
 
-    @mcp.custom_route("/portal/callback", methods=["GET"])
+    @remote_route("/portal/callback", methods=["GET"])
     async def callback(request):
         try:
             code = request.query_params.get("code", "")
@@ -190,13 +247,13 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                             '<a class="button" href="/portal">Try again</a></section>', 403)
             clear_cookie(response, LOGIN)
             return response
-        portal.logout(request.cookies.get(SESSION, ""))
+        portal.logout(request.cookies.get(session_key, ""))
         response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
         cookie(response, SESSION, portal.session(owner), 1800)
         clear_cookie(response, LOGIN)
         return response
 
-    @mcp.custom_route("/portal/channels/connect", methods=["POST"])
+    @remote_route("/portal/channels/connect", methods=["POST"])
     async def channel_connect(request):
         current = session(request)
         try:
@@ -226,7 +283,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                         '<p>Check the alias and requested permissions, then try again.</p>'
                         '<a href="/portal">Back to workspace</a></section>', 400)
 
-    @mcp.custom_route("/portal/channels/reauthorize", methods=["POST"])
+    @remote_route("/portal/channels/reauthorize", methods=["POST"])
     async def channel_reauthorize(request):
         current = session(request)
         try:
@@ -252,7 +309,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
             return html("Reauthorization not started", '<section class="panel"><h1>Could not start channel reauthorization.</h1>'
                         '<a href="/portal">Back to workspace</a></section>', 400)
 
-    @mcp.custom_route("/portal/channel/callback", methods=["GET"])
+    @remote_route("/portal/channel/callback", methods=["GET"])
     async def channel_callback(request):
         try:
             code = request.query_params.get("code", "")
@@ -320,7 +377,7 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                 '<p><code>' + escape(channel["alias"]) + '</code> · ' + escape(channel["youtube_id"]) + '</p>'
                 '<p class="small">Credential status: ' + escape(status["status"]) + '</p>'
                 '<p class="small">Permissions: ' + escape(scope_text) + '</p></div>' + default + '</div>'
-                + reauthorize_form(channel, status, csrf)
+                + ("" if local else reauthorize_form(channel, status, csrf))
                 + form("/portal/channel-disconnect", csrf, channel["alias"], "Disconnect channel", "DISCONNECT")
                 + '</div>'
             )
@@ -334,6 +391,10 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
             + '<p class="small">Read-only access is always included. Select additional permissions only when needed.</p>'
             + scope_inputs + '<button type="submit">Connect YouTube channel</button></form>'
         )
+
+        if local:
+            channel_connect_form = ('<p class="small">To connect a channel or change its permissions, run '
+                                    '<code>uv run yt-mcp auth --help</code> in a terminal.</p>')
 
         client_cards = []
         for client in portal.clients():
@@ -383,16 +444,18 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
             for event in events
         )
         return html("Workspace", '<div class="hero"><div class="eyebrow">Authenticated owner</div>'
-                    '<h1>Your creator workspace.</h1><p>Manage connected channels, AI client privileges and approvals.</p>'
+                    '<h1>Your creator workspace.</h1><p>'
+                    + ("Review approvals and manage your channels." if local else
+                       "Manage connected channels, AI client privileges and approvals.") + '</p>'
                     + permission_pills + '</div><section class="panel"><h2>Connected YouTube channels</h2>'
                     + ("".join(channel_rows) or '<p>No channels connected yet.</p>') + channel_connect_form
                     + '</section><section class="panel"><h2>Pending approvals</h2>'
                     + (approvals or '<p>No pending requests.</p>') + '</section>'
-                    + '<section class="panel"><h2>AI client access</h2><p>Permanent revocation ends downstream FastMCP grants, '
+                    + ("" if local else '<section class="panel"><h2>AI client access</h2><p>Permanent revocation ends downstream FastMCP grants, '
                     'removes dynamic client registration and requires the client to authorize again. It deliberately '
                     'does not revoke the shared Google app grant, which could disrupt other AI clients using the same OAuth application. '
                     'Temporary blocking can be reversed.</p>' + ("".join(client_cards) or '<p>No registered clients yet.</p>')
-                    + '</section><section class="panel"><h2>Browser sessions</h2><p>'
+                    + '</section>') + '<section class="panel"><h2>Browser sessions</h2><p>'
                     + str(len(active_sessions)) + ' active owner sessions. Sessions expire after 30 minutes.</p>'
                     + '<form method="post" action="/portal/sessions/revoke">' + hidden("csrf", csrf)
                     + '<label>Type REVOKE to sign out every browser session<input name="confirm" required></label>'
@@ -413,8 +476,17 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
             return html("Not found", "<p>Approval not found.</p>", 404)
         payload = escape(json.dumps(result["payload"], ensure_ascii=False, indent=2))
         active = result["status"] == "pending" and result["expires_at"] > time.time()
-        controls = form("/portal/approve", current["csrf"], result["approval_id"],
-                        "Approve exact operation", "APPROVE") if active else "<p>No longer pending.</p>"
+        if not active:
+            controls = "<p>No longer pending.</p>"
+        elif local:
+            # Asked again here, so nothing driving a signed-in browser can approve for the owner.
+            controls = ('<form method="post" action="/portal/approve">' + hidden("csrf", current["csrf"])
+                        + hidden("target", result["approval_id"]) + '<label>Owner passphrase<input type="password" '
+                        'name="confirm" required autocomplete="off"></label>'
+                        '<button type="submit">Approve exact operation</button></form>')
+        else:
+            controls = form("/portal/approve", current["csrf"], result["approval_id"],
+                            "Approve exact operation", "APPROVE")
         return html("Review operation", '<section class="panel"><div class="eyebrow">Owner approval</div>'
                     f'<h1>{escape(result["kind"])}</h1><p>Review the exact immutable payload. '
                     'This may change your YouTube channel.</p><pre>' + payload + '</pre>' + controls
@@ -469,20 +541,22 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
                 allowed = {"csrf", "target", "value"}
             fields = await read_owner_form(request, current, allowed, multi)
             if operation == "logout":
-                portal.logout(request.cookies.get(SESSION, ""))
+                portal.logout(request.cookies.get(session_key, ""))
                 response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
-                clear_cookie(response, SESSION)
+                clear_cookie(response, session_key, secure=not local)
                 return response
             if operation == "sessions":
                 if fields.get("confirm", [""])[0] != "REVOKE":
                     raise ValueError("Confirmation required")
                 portal.revoke_sessions(owner)
                 response = RedirectResponse("/portal", 303, headers={"Cache-Control": "no-store"})
-                clear_cookie(response, SESSION)
+                clear_cookie(response, session_key, secure=not local)
                 return response
             target = fields["target"][0]
             if operation == "approve":
-                if fields.get("confirm", [""])[0] != "APPROVE":
+                if local:
+                    await require_passphrase(fields.get("confirm", [""])[0])
+                elif fields.get("confirm", [""])[0] != "APPROVE":
                     raise ValueError("Confirmation required")
                 Approvals(store).approve(target, actor="browser_owner")
             elif operation == "grants":
@@ -578,6 +652,9 @@ def attach_portal(mcp, store, portal, origin, owner, config, channel_config, cap
         ("/portal/media/remove", "media_remove"), ("/portal/media/prune", "media_prune"),
         ("/portal/keys/set", "key_set"), ("/portal/keys/remove", "key_remove"),
     ):
+        if local and operation in ("block", "unblock", "revoke", "grants"):
+            continue
+
         async def handler(request, op=operation):
             return await action(request, op)
         mcp.custom_route(route, methods=["POST"])(handler)
