@@ -37,7 +37,7 @@ async def test_local_capabilities_limit_tools_without_losing_results(tmp_path, m
         assert "yt_research_topic" not in tools
         with pytest.raises(ToolError):
             await client.call_tool("yt_queue_diagnostics", {"idempotency_key": "hidden"})
-        assert tools["yt_preview_metadata"].outputSchema is None
+        assert tools["yt_preview_metadata"].output_schema is None
         result = await client.call_tool("yt_preview_metadata",
                                         {"title": "T", "description": "", "tags": []})
         assert result.structured_content["valid"]

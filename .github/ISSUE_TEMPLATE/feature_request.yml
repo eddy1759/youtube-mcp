@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new MCP tool, worker workflow, or portal improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or creator workflow
+      description: What creator or developer workflow would this unlock?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Mention any YouTube API scopes, policy considerations, or owner-approval boundaries.
+    validations:
+      required: true

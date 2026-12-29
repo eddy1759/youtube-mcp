@@ -5,8 +5,21 @@ build-backend = "hatchling.build"
 [project]
 name = "yt-mcp"
 version = "0.1.0"
-description = "Local-first YouTube MCP"
+description = "Local-first YouTube research, media production, channel management and publishing MCP server"
 readme = "README.md"
+license = "MIT"
+authors = [{ name = "Edet Emmanuel Asuquo" }]
+keywords = ["mcp", "youtube", "fastmcp", "ffmpeg", "creator-tools", "automation"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 requires-python = ">=3.12"
 dependencies = [
     "fastmcp==4.2.8",
@@ -24,6 +37,12 @@ transcription = ["google-genai>=2,<4"]
 shorts-auto = ["opencv-python-headless>=4.10,<5"]
 narration = ["piper-tts>=1.9,<2"]
 
+[project.urls]
+Homepage = "https://github.com/eddy1759/youtube-mcp"
+Repository = "https://github.com/eddy1759/youtube-mcp"
+Issues = "https://github.com/eddy1759/youtube-mcp/issues"
+Documentation = "https://github.com/eddy1759/youtube-mcp#documentation"
+
 [project.scripts]
 yt-mcp-server = "yt_mcp.server:main"
 yt-mcp-worker = "yt_mcp.worker:main"
@@ -38,6 +57,7 @@ packages = ["src/yt_mcp"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py312"

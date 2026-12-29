@@ -7,6 +7,7 @@
     <img alt="FastMCP 4.2.8" src="https://img.shields.io/badge/FastMCP-4.2.8-252A34">
     <img alt="MCP transports" src="https://img.shields.io/badge/MCP-STDIO%20%7C%20Streamable%20HTTP-252A34">
     <img alt="Version" src="https://img.shields.io/badge/version-0.1.0-blue">
+    <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green.svg">
     <img alt="Development preview" src="https://img.shields.io/badge/status-development%20preview-orange">
   </p>
   <p>
@@ -138,12 +139,13 @@ uv sync --extra shorts-auto --extra narration --extra transcription
 | `narration` | Local Piper text-to-speech; separate licensed voice model required |
 | `transcription` | Optional Gemini audio transcription; separate API key required |
 
-Verify dependencies:
+Verify dependencies and run environment diagnostics:
 
 ~~~bash
 ffmpeg -version
 ffprobe -version
 uv run yt-mcp --help
+uv run yt-mcp doctor
 ~~~
 
 ### 3. Authorize a YouTube channel
@@ -372,7 +374,7 @@ uv run yt-mcp approvals approve APPROVAL_ID
 
 Run `uv run yt-mcp approvals set-passphrase` once to require a passphrase for every confirmed CLI action. Without it, any program able to open a terminal as you can approve. Never give the passphrase to an AI client.
 
-Or use the screens on this computer: `uv run yt-mcp ui` opens Workspace, Jobs, Media and Keys at `http://127.0.0.1:8765`. It needs no tunnel or Google web client, asks for the owner passphrase to sign in, and asks again for each approval.
+Or use the screens on this computer: `uv run yt-mcp ui` (or `uv run yt-mcp ui --no-browser`) opens Workspace, Jobs, Media and Keys at `http://127.0.0.1:8765`. It needs no tunnel or Google web client, asks for the owner passphrase to sign in, and asks again for each approval. A lightweight health check is available at `GET /healthz`.
 
 Alternatively, use the authenticated browser portal. The worker performs a resumable private upload in 16 MiB chunks, checks processing, applies the approved optional post-upload operations and changes visibility last. It checkpoints confirmed progress and pauses uncertain outcomes for reconciliation rather than blindly duplicating writes.
 
@@ -501,7 +503,14 @@ The core workflows and remote administration source are implemented. These are s
 | Automation | General recurring workflows, complete in-flight cancellation/reconciliation tooling and policy-approved live A/B testing |
 | Deployment | Production tunnel/service setup, dependency lockfile and multi-tenant isolation |
 
-See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md) for the current task-by-task status. No public service, production certification, open-source license or commercial support commitment is implied by this README. This repository is currently private and has no declared license; do not assume redistribution rights.
+See the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md) for the current task-by-task status. No hosted public service, production certification, or commercial support commitment is implied by this README.
+
+## Contributing, Security & License
+
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Security:** See [SECURITY.md](SECURITY.md) for vulnerability reporting and threat-model boundaries.
+- **License:** Released under the [MIT License](LICENSE).
+- **Environment template:** Copy [.env.example](.env.example) when configuring optional providers or remote mode.
 
 ## Documentation
 
