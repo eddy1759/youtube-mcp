@@ -31,10 +31,11 @@ def build(store, workspace, port, unlock):
     return HTTPGuard(Starlette(routes=routes), origin), origin
 
 
-def serve(store, workspace, port, unlock):
+def serve(store, workspace, port, unlock, *, open_browser: bool = True):
     app, origin = build(store, workspace, port, unlock)
     print(f"Open {origin} in your browser. Press Ctrl+C here to stop.", flush=True)
-    opener = threading.Timer(1, webbrowser.open, (origin,))
-    opener.daemon = True
-    opener.start()
+    if open_browser:
+        opener = threading.Timer(1, webbrowser.open, (origin,))
+        opener.daemon = True
+        opener.start()
     uvicorn.run(app, host="127.0.0.1", port=port, proxy_headers=False, access_log=False, log_level="warning")

@@ -9,7 +9,7 @@ from keyring.errors import KeyringError
 from yt_mcp.auth import os_keyring
 from yt_mcp.channels import Channels
 from yt_mcp.keywords import SERVICE as KEYWORD_SERVICE
-from yt_mcp.portal_ui import form, hidden
+from yt_mcp.portal_ui import form, hidden, pill, stat_card
 from yt_mcp.publish_steps import workflow_progress
 from yt_mcp.quota import QuotaManager
 from yt_mcp.transcription import KEY_SERVICE as GEMINI_SERVICE
@@ -20,6 +20,26 @@ KEYS = {"gemini": ("Gemini", GEMINI_SERVICE, "Transcribes media you have approve
 STATUSES = ("pending", "running", "completed", "failed", "reconciliation_required")
 CONTROLS = {"pending": ("pause", "cancel"), "paused": ("resume", "cancel"),
             "failed": ("retry",), "reconciliation_required": ("retry",)}
+TONES = {
+    "completed": "ok",
+    "done": "ok",
+    "saved": "ok",
+    "active": "ok",
+    "connected": "ok",
+    "running": "info",
+    "in_flight": "info",
+    "pending": "warn",
+    "paused": "warn",
+    "reconciliation_required": "warn",
+    "failed": "danger",
+    "blocked": "danger",
+    "revoked": "danger",
+    "cancelled": "neutral",
+}
+
+
+def tone_for(value):
+    return TONES.get(str(value).lower(), "neutral")
 
 
 def when(value):
@@ -39,16 +59,16 @@ def size(value):
 
 
 def heading(title, text):
-    return f'<div class="hero"><h1>{escape(title)}</h1><p>{escape(text)}</p></div>'
+    return f'<div class="hero"><div class="eyebrow">Operations</div><h1>{escape(title)}</h1><p>{escape(text)}</p></div>'
 
 
 def pager(path, number, more):
     links = ""
     if number > 1:
-        links += f'<a href="{path}page={number - 1}">Newer</a>'
+        links += f'<a class="pill pill-neutral" href="{path}page={number - 1}">Newer</a>'
     if more:
-        links += f'<a href="{path}page={number + 1}">Older</a>'
-    return f'<nav aria-label="Pages">{links}</nav>' if links else ""
+        links += f'<a class="pill pill-neutral" href="{path}page={number + 1}">Older</a>'
+    return f'<nav class="pager" aria-label="Pages">{links}</nav>' if links else ""
 
 
 def quota_panel(store):
@@ -57,41 +77,61 @@ def quota_panel(store):
         snapshot = QuotaManager(store, project).snapshot()
         for bucket, row in snapshot["buckets"].items():
             state = "Used up for today" if row["blocked"] else f'{row["remaining"]:,} left'
-            cards += (f'<div class="card"><h3>{words(bucket)}</h3><p>{row["reserved"]:,} of {row["limit"]:,} '
-                      f'used · {state}</p><progress max="{max(row["limit"], 1)}" '
-                      f'value="{row["limit"] if row["blocked"] else row["reserved"]}" '
-                      f'aria-label="{words(bucket)} quota used"></progress>'
-                      f'<p>{escape(project)}</p></div>')
+            badge = pill("Blocked", "danger") if row["blocked"] else pill(state, "ok")
+            cards += (
+                f'<div class="card"><div class="row"><h3>{words(bucket)}</h3>{badge}</div>'
+                f'<p>{row["reserved"]:,} of {row["limit"]:,} used</p>'
+                f'<progress max="{max(row["limit"], 1)}" '
+                f'value="{row["limit"] if row["blocked"] else row["reserved"]}" '
+                f'aria-label="{words(bucket)} quota used"></progress>'
+                f'<p class="small">Project: <code>{escape(project)}</code></p></div>'
+            )
     if not cards:
         return ""
-    return ('<section class="panel"><h2>YouTube quota today</h2><p>Estimated by this server. Uploads wait for '
-            'the reset at midnight Pacific time when it runs out.</p>'
-            f'<div class="grid">{cards}</div></section>')
+    return (
+        '<section class="panel"><h2>YouTube quota today</h2>'
+        "<p>Estimated by this server. Uploads wait for the reset at midnight Pacific time when it runs out.</p>"
+        f'<div class="grid">{cards}</div></section>'
+    )
 
 
 def jobs(store, status, number):
     if status and status not in STATUSES:
         raise ValueError("Unknown job status")
     with store.connection() as conn:
+        counts = dict(conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
         rows = conn.execute(
             "SELECT j.id,j.kind,j.status,j.error_code,j.updated_at,c.state FROM jobs j"
             " LEFT JOIN publish_controls c ON c.job_id=j.id WHERE ?='' OR j.status=?"
             " ORDER BY j.created_at DESC,j.id LIMIT ? OFFSET ?",
             (status, status, PAGE + 1, (number - 1) * PAGE)).fetchall()
+    summary = (
+        '<div class="stats-grid">'
+        + stat_card("Pending", counts.get("pending", 0))
+        + stat_card("Running", counts.get("running", 0))
+        + stat_card("Completed", counts.get("completed", 0))
+        + stat_card("Attention", counts.get("failed", 0) + counts.get("reconciliation_required", 0))
+        + "</div>"
+    )
     filters = "".join(
-        f'<a class="pill" href="/portal/jobs{"?status=" + value if value else ""}"'
+        f'<a class="pill pill-{tone_for(value) if value else "neutral"}" '
+        f'href="/portal/jobs{"?status=" + value if value else ""}"'
         f'{" aria-current=" + chr(34) + "true" + chr(34) if value == status else ""}>'
         f'{words(value or "all")}</a>' for value in ("", *STATUSES))
     listing = "".join(
-        f'<div class="row"><div><a href="/portal/jobs/{escape(row["id"])}">{words(row["kind"])}</a>'
+        f'<div class="row"><div><a href="/portal/jobs/{escape(row["id"])}"><strong>{words(row["kind"])}</strong></a>'
         f'<div class="small">Updated {when(row["updated_at"])}'
-        + (f' · {escape(row["error_code"])}' if row["error_code"] else "")
-        + f'</div></div><span class="pill">{words(row["state"] or row["status"])}</span></div>'
+        + (f' · <code>{escape(row["error_code"])}</code>' if row["error_code"] else "")
+        + f'</div></div>{pill(words(row["state"] or row["status"]), tone_for(row["state"] or row["status"]))}</div>'
         for row in rows[:PAGE])
-    return (heading("Jobs", "Follow uploads, renders and other background work.") + quota_panel(store)
-            + f'<section class="panel"><h2>Background jobs</h2><nav aria-label="Filter jobs">{filters}</nav>'
-            + (listing or "<p>No jobs here yet.</p>")
-            + pager(f"/portal/jobs?status={status}&amp;", number, len(rows) > PAGE) + "</section>")
+    return (
+        heading("Jobs", "Follow uploads, renders and other background work.")
+        + summary
+        + quota_panel(store)
+        + f'<section class="panel"><h2>Background jobs</h2><nav class="filter-bar" aria-label="Filter jobs">{filters}</nav>'
+        + (listing or "<p>No jobs here yet.</p>")
+        + pager(f"/portal/jobs?status={status}&amp;", number, len(rows) > PAGE) + "</section>"
+    )
 
 
 def job(store, job_id, csrf):
@@ -105,27 +145,40 @@ def job(store, job_id, csrf):
         progress = workflow_progress(store, job_id)
         status, upload = progress["status"], progress["upload"]
         if upload:
-            details += (f'<div class="row"><span>Upload ({size(upload["confirmed_bytes"])} confirmed)</span>'
-                        f'<span class="pill">{words(upload["state"])}</span></div>')
-        details += "".join(f'<div class="row"><span>{words(step["step"])}</span>'
-                           f'<span class="pill">{words(step["state"])}</span></div>' for step in progress["steps"])
+            details += (
+                f'<div class="row"><span>Upload ({size(upload["confirmed_bytes"])} confirmed)</span>'
+                f'{pill(words(upload["state"]), tone_for(upload["state"]))}</div>'
+            )
+        details += "".join(
+            f'<div class="row"><span>{words(step["step"])}</span>'
+            f'{pill(words(step["state"]), tone_for(step["state"]))}</div>'
+            for step in progress["steps"]
+        )
         details = "<h2>Progress</h2>" + (details or "<p>Nothing has been sent to YouTube yet.</p>")
         unsure = (upload and upload["state"] == "initiating") or any(
             step["state"] == "in_flight" for step in progress["steps"])
         if unsure and "retry" in CONTROLS.get(status, ()):
-            controls = ("<p>YouTube may already have accepted the last change, so retrying could repeat it. "
-                        "Check the video in YouTube Studio first.</p>")
+            controls = (
+                '<div class="banner banner-warn">YouTube may already have accepted the last change, '
+                "so retrying could repeat it. Check the video in YouTube Studio first.</div>"
+            )
         else:
             controls = "".join(form(f"/portal/jobs/{action}", csrf, job_id, f"{action.capitalize()} publishing",
                                     action.upper()) for action in CONTROLS.get(status, ()))
-    error = f'<p role="status">Error: <code>{escape(row["error_code"])}</code></p>' if row["error_code"] else ""
+    error = (
+        f'<div class="banner banner-danger" role="status">Error: <code>{escape(row["error_code"])}</code></div>'
+        if row["error_code"] else ""
+    )
     result = (f'<h2>Result</h2><pre tabindex="0">{escape(pretty(json.loads(row["result_json"])))}</pre>'
               if row["result_json"] else "")
-    return (f'<section class="panel"><div class="eyebrow">Job</div><h1>{words(row["kind"])}</h1>'
-            f'<p><span class="pill">{words(status)}</span> Started {when(row["created_at"])} · '
-            f'Updated {when(row["updated_at"])} · Attempts: {row["attempts"]}</p>' + error + details + controls
-            + result + f'<h2>Request</h2><pre tabindex="0">{escape(pretty(payload))}</pre>'
-            '<a href="/portal/jobs">Back to jobs</a></section>')
+    return (
+        f'<section class="panel"><div class="eyebrow">Job</div><h1>{words(row["kind"])}</h1>'
+        f'<p>{pill(words(status), tone_for(status))} · Started {when(row["created_at"])} · '
+        f'Updated {when(row["updated_at"])} · Attempts: {row["attempts"]}</p>'
+        + error + details + controls + result
+        + f'<h2>Request</h2><pre tabindex="0">{escape(pretty(payload))}</pre>'
+        '<a href="/portal/jobs">Back to jobs</a></section>'
+    )
 
 
 def pretty(value):
@@ -143,7 +196,7 @@ def media(library, days, number, csrf):
     rows = library.list(PAGE + 1, (number - 1) * PAGE)
     listing, used = "", library.in_use()
     for row in rows[:PAGE]:
-        control = ('<span class="pill">In use</span>' if row["id"] in used else
+        control = (pill("In use", "info") if row["id"] in used else
                    "<details><summary>Remove</summary>"
                    + form("/portal/media/remove", csrf, row["id"], "Delete this file", "REMOVE") + "</details>")
         listing += (f'<div class="row"><div><code>{escape(row["filename"])}</code>'
@@ -173,11 +226,14 @@ def keys(csrf):
         try:
             saved = bool(os_keyring().get_password(service, "api-key"))
         except (RuntimeError, KeyringError):
-            cards += (f'<section class="panel"><h2>{name}</h2><p role="status">This computer\'s credential vault '
-                      "is unavailable, so the key cannot be read or changed here.</p></section>")
+            cards += (
+                f'<section class="panel"><h2>{name}</h2>'
+                '<div class="banner banner-warn" role="status">This computer\'s credential vault '
+                "is unavailable, so the key cannot be read or changed here.</div></section>"
+            )
             continue
-        cards += (f'<section class="panel"><div class="row"><h2>{name}</h2><span class="pill">'
-                  f'{"Saved" if saved else "Not set"}</span></div><p>{purpose}</p>'
+        badge = pill("Saved", "ok") if saved else pill("Not set", "neutral")
+        cards += (f'<section class="panel"><div class="row"><h2>{name}</h2>{badge}</div><p>{purpose}</p>'
                   '<form method="post" action="/portal/keys/set">' + hidden("csrf", csrf) + hidden("target", target)
                   + f'<label>{"Replace the" if saved else "New"} {name} API key<input type="password" name="value" '
                   'required maxlength="512" autocomplete="off"></label>'

@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in YouTube MCP
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `...`
+        2. Call tool `...`
+        3. Observe error
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Environment diagnostics (`uv run yt-mcp doctor --json`)
+      description: Do not paste any API keys, tokens, or OAuth JSON files.
+      render: json
+    validations:
+      required: false
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux / WSL
+        - macOS
+        - Windows
+    validations:
+      required: true

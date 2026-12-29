@@ -109,18 +109,35 @@ def main() -> None:
     remote.add_argument("--client-secrets", type=Path, required=True)
     ui = groups.add_parser("ui", help="open the owner screens on this computer")
     ui.add_argument("--port", type=int, default=8765)
+    ui.add_argument("--no-browser", action="store_true", help="print the local URL without launching a browser")
+    doctor = groups.add_parser("doctor", help="check environment, database, media tools and vault readiness")
+    doctor.add_argument("--json", action="store_true", dest="as_json", help="print JSON diagnostics")
     args = parser.parse_args()
     settings = Settings.from_env()
     settings.prepare()
     store = Store(settings.database_path)
     store.initialize()
     registry = Channels(store)
+    if args.group == "doctor":
+        from yt_mcp.doctor import format_doctor_report, run_doctor
+
+        report = run_doctor(settings, store)
+        print(json.dumps(report, indent=2) if args.as_json else format_doctor_report(report))
+        if not report["ok"]:
+            sys.exit(1)
+        return
     if args.group == "ui":
         from yt_mcp.local_ui import serve
 
         if not saved_passphrase(store):
             parser.exit(1, "Choose an owner passphrase first: uv run yt-mcp approvals set-passphrase\n")
-        serve(store, settings.workspace, args.port, lambda value: passphrase_matches(store, value))
+        serve(
+            store,
+            settings.workspace,
+            args.port,
+            lambda value: passphrase_matches(store, value),
+            open_browser=not args.no_browser,
+        )
         return
     if args.group == "remote":
         result = identify_owner(args.client_secrets)
